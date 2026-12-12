@@ -12,7 +12,7 @@
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
     <link rel="icon" type="image/png" href="icon-192.png">
     <title>PersonaXP</title>
-    <link rel="stylesheet" href="tw.css?v=a5b7d64b">
+    <link rel="stylesheet" href="tw.css?v=ae9fe515">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;700;800&display=swap" rel="stylesheet">
     <style>
         body { 
@@ -715,6 +715,7 @@
             </div>
 
             <div id="section-tree" class="hidden space-y-4">
+                <div id="tree-insights" class="bg-[#07110e] border border-[#00ff9f]/20 rounded p-4 hidden"></div>
                 <div class="bg-[#07110e] border border-[#00ff9f]/20 rounded p-4">
                     <div class="flex justify-between items-center border-b border-[#00ff9f]/10 pb-3 mb-3">
                         <div>
@@ -1416,10 +1417,28 @@
         }
 
         // Bir yaprağa XP ver; pasif bağlantılarına (tek adım) oranında katkı geçer
+        // Evrim: yetenek seviyesi 5 / 10 / 15'e gelince bir üst aşamaya geçer (II, III, IV)
+        const TIER_AT = [1, 5, 10, 15], TIER_ROMAN = ['', 'I', 'II', 'III', 'IV'], TIER_NAME = ['', 'Başlangıç', 'Gelişen', 'Usta', 'Efsane'];
+        function tierOf(lvl) { let t = 1; for (let i = 0; i < TIER_AT.length; i++) if (lvl >= TIER_AT[i]) t = i + 1; return t; }
+        function skillDisplayName(n, lvl) { const t = tierOf(lvl); return t > 1 ? `${n.name} ${TIER_ROMAN[t]}` : n.name; }
+        function checkEvolution(id) {
+            const n = tree()?.nodes[id]; if (!n || !n.parent) return;
+            const t = tierOf(skillLevel(totalXp(id)).lvl);
+            if (n.tier == null) { n.tier = t; return; } // ilk kez: sessizce kaydet
+            if (t > n.tier) {
+                n.tier = t;
+                setTimeout(() => {
+                    triggerAlert(`⬆️ Evrim! ${esc(n.icon)} ${esc(n.name)} artık ${esc(n.name)} ${TIER_ROMAN[t]} · ${TIER_NAME[t]}`);
+                    try { celebrate(n.icon || '⬆️'); playSynthSound('success'); } catch (e) {}
+                }, 600);
+            }
+        }
+
         function awardSkillXp(skillId, xp) {
             const n = tree()?.nodes[skillId];
             if (!n || !(xp > 0)) return;
             n.xp = (n.xp || 0) + xp;
+            checkEvolution(skillId);
             for (const l of (n.links || [])) {
                 const t = tree().nodes[l.to];
                 if (!t || l.to === skillId) continue;
@@ -1427,6 +1446,7 @@
                 t.passiveXp = (t.passiveXp || 0) + amt;
                 t.passiveFrom = t.passiveFrom || {};
                 t.passiveFrom[skillId] = (t.passiveFrom[skillId] || 0) + amt;
+                checkEvolution(l.to);
             }
         }
 
@@ -1683,9 +1703,13 @@
                 const col = rootColor(p.root);
                 const r = p.depth === 1 ? 26 : isSel ? 20 : 16;
                 const L = labelFor(p, r);
-                const nm = n.name.length > 18 ? n.name.slice(0, 17) + '…' : n.name;
-                nodes += `<g data-node="${esc(id)}" style="cursor:pointer">
+                const dn = p.depth === 1 ? n.name : skillDisplayName(n, Lv.lvl);
+                const nm = dn.length > 20 ? dn.slice(0, 19) + '…' : dn;
+                const tier = p.depth === 1 ? 1 : tierOf(Lv.lvl);
+                const faded = p.depth > 1 && isLit && skillFading(id);
+                nodes += `<g data-node="${esc(id)}" style="cursor:pointer" opacity="${faded ? 0.45 : 1}">
                     ${isSel ? `<circle cx="${p.x}" cy="${p.y}" r="${r + 8}" fill="#f59e0b" opacity="0.18"/>` : ''}
+                    ${tier > 1 ? Array.from({ length: tier - 1 }, (_, k) => `<circle cx="${p.x}" cy="${p.y}" r="${r + 4 + k * 4}" fill="none" stroke="${col}" stroke-width="1.2" opacity="${0.55 - k * 0.12}"/>`).join('') : ''}
                     <circle cx="${p.x}" cy="${p.y}" r="${r}" fill="${isLit ? (p.depth === 1 ? '#0b1a14' : col) : '#0d1512'}" stroke="${isSel || related ? '#f59e0b' : isLit ? col : '#24302b'}" stroke-width="${isSel ? 4 : related ? 3 : p.depth === 1 ? 3 : 2}"/>
                     <text x="${p.x}" y="${p.y + r * 0.36}" font-size="${r * 0.95}" text-anchor="middle" opacity="${isLit ? 1 : 0.4}">${esc(n.icon)}</text>
                     ${p.depth === 1
@@ -1818,7 +1842,152 @@
             }
             renderOrganicTree();
             renderNodeInfo();
+            renderSkillInsights();
         }
+
+        // ================== HARİTA SENİ İZLER: keşif, uzmanlaşma, sinerji, tahmin ==================
+        const STOP = new Set(['bugün', 'yarın', 'için', 'kadar', 'sonra', 'önce', 'yapma', 'yapmak', 'yapıl', 'planla', 'plan', 'dakika', 'saat', 'sayfa', 'tane', 'biraz', 'daha', 'gibi', 'üzerinden', 'ile', 'olarak', 'bitir', 'başla', 'devam', 'günlük', 'görev', 'rutin', 'tamamla', 'hazırla', 'yeni', 'ilk', 'son', 'çalış', 'çalışma']);
+        const stemOf = w => trLower(w).slice(0, 5);
+        function treeMemo() { const t = tree(); t.dismissed ||= { stems: [], splits: [], pairs: [] }; return t.dismissed; }
+        function daysAgoStr(n) { const d = new Date(); d.setDate(d.getDate() - n); return toLocalDateStr(d); }
+        function skillActivity() {
+            const last = {}, recent = {};
+            const from = daysAgoStr(14);
+            for (const l of localState.actionLogs || []) {
+                if (!l.skillId) continue;
+                if (!last[l.skillId] || l.dateStr > last[l.skillId]) last[l.skillId] = l.dateStr;
+                if (l.dateStr >= from) recent[l.skillId] = (recent[l.skillId] || 0) + (Number(l.xp) || 0);
+            }
+            return { last, recent };
+        }
+        let _actCache = null, _actKey = '';
+        function activity() { const k = (localState.actionLogs || []).length + ':' + getTodayStr(); if (k !== _actKey) { _actCache = skillActivity(); _actKey = k; } return _actCache; }
+        function skillFading(id) { const l = activity().last[id]; return !!l && l < daysAgoStr(21); }
+
+        function computeSkillInsights() {
+            const memo = treeMemo(), out = { discover: [], split: [], synergy: [], forecast: [], fading: [] };
+            const logs = localState.actionLogs || [];
+            // 1) Keşif: hiçbir yeteneğe uymayan, tekrar eden kelimeler
+            const guessCache = {}, stems = {};
+            const items = [...logs, ...(localState.routines || []), ...(localState.directives || [])];
+            for (const it of items) {
+                if (it.skillId && tree().nodes[it.skillId]) continue;
+                const key = trLower(it.text) + '|' + it.cat;
+                if (!(key in guessCache)) guessCache[key] = guessSkill(it.text, it.cat);
+                if (guessCache[key]) continue;
+                const seen = new Set();
+                for (const w of trLower(it.text).split(/[^a-zçğıöşüâîû0-9]+/u)) {
+                    if (w.length < 4 || STOP.has(w) || /^\d+$/.test(w)) continue;
+                    const st = stemOf(w); if (STOP.has(st) || seen.has(st)) continue; seen.add(st);
+                    const e = stems[st] ||= { stem: st, count: 0, words: {}, cats: {}, xp: 0, days: new Set(), items: new Set() };
+                    e.count++; e.items.add(it); e.words[w] = (e.words[w] || 0) + 1; e.cats[it.cat] = (e.cats[it.cat] || 0) + 1;
+                    if (it.dateStr) { e.days.add(it.dateStr); e.xp += Number(it.xp) || 0; }
+                }
+            }
+            const picked = [];
+            for (const e of Object.values(stems).filter(e => e.count >= 3 && !memo.stems.includes(e.stem)).sort((a, b) => b.count - a.count)) {
+                // aynı görevlerden çıkan ikinci kelimeyi ayrı yetenek sanma ("gitar akor" → sadece Gitar)
+                if (picked.some(p => [...e.items].filter(x => p.items.has(x)).length >= e.items.size * 0.7)) continue;
+                picked.push(e); if (picked.length === 3) break;
+            }
+            out.discover = picked
+                .map(e => {
+                    const word = Object.entries(e.words).sort((a, b) => b[1] - a[1])[0][0];
+                    const cat = Object.entries(e.cats).sort((a, b) => b[1] - a[1])[0][0];
+                    return { stem: e.stem, name: word.replace(/^./, c => c.toLocaleUpperCase('tr-TR')), root: tree().nodes[cat] && !tree().nodes[cat].parent ? cat : 'LRN', count: e.count, xp: e.xp };
+                });
+            // 2) Uzmanlaşma: bir yeteneğin içinde ayrı bir konu büyüdüyse ayrı dal olsun mu?
+            const byLeaf = {};
+            for (const l of logs) if (l.skillId) (byLeaf[l.skillId] ||= []).push(l);
+            for (const [id, ls] of Object.entries(byLeaf)) {
+                const n = tree().nodes[id]; if (!n || !isLeaf(id) || ls.length < 8 || (n.kw || []).length < 2) continue;
+                const cnt = {};
+                for (const l of ls) { const t = trLower(l.text); for (const k of n.kw) { const kk = trLower(k); if (kk.length > 2 && kwHit(t, kk)) cnt[kk] = (cnt[kk] || 0) + 1; } }
+                // yeteneğin "kimliği" olan kelimeleri (kayıtların çoğunda geçen) ele, ayrı büyüyen bir konu ara
+                const top = Object.entries(cnt).filter(([k, c]) => c >= 5 && c <= ls.length * 0.6 && !trLower(n.name).includes(k) && !memo.splits.includes(id + ':' + k)).sort((a, b) => b[1] - a[1]);
+                if (top.length) out.split.push({ id, kw: top[0][0], count: top[0][1] });
+            }
+            out.split = out.split.slice(0, 2);
+            // 3) Sinerji: aynı günlerde birlikte büyüyen yetenekler
+            const from60 = daysAgoStr(60), dayMap = {};
+            for (const l of logs) if (l.skillId && l.dateStr >= from60 && isLeaf(l.skillId)) (dayMap[l.dateStr] ||= new Set()).add(l.skillId);
+            const pairs = {};
+            for (const set of Object.values(dayMap)) { const a = [...set].sort(); for (let i = 0; i < a.length; i++) for (let j = i + 1; j < a.length; j++) { const k = a[i] + '|' + a[j]; pairs[k] = (pairs[k] || 0) + 1; } }
+            out.synergy = Object.entries(pairs).filter(([k, c]) => {
+                const [a, b] = k.split('|'), na = tree().nodes[a], nb = tree().nodes[b];
+                return c >= 4 && na && nb && !memo.pairs.includes(k) && !(na.links || []).some(l => l.to === b) && !(nb.links || []).some(l => l.to === a);
+            }).sort((x, y) => y[1] - x[1]).slice(0, 2).map(([k, c]) => ({ a: k.split('|')[0], b: k.split('|')[1], days: c }));
+            // 4) Tahmin ve solma
+            const act = activity();
+            out.forecast = Object.entries(act.recent).filter(([id]) => tree().nodes[id] && isLeaf(id)).map(([id, x]) => {
+                const L = skillLevel(totalXp(id)), rate = x / 14;
+                return { id, lvl: L.lvl, days: Math.max(1, Math.ceil(L.toNext / rate)), rate };
+            }).sort((a, b) => a.days - b.days).slice(0, 3);
+            out.fading = leafIds().filter(id => totalXp(id) > 0 && act.last[id] && skillFading(id))
+                .map(id => ({ id, last: act.last[id] })).sort((a, b) => (b.last || '') < (a.last || '') ? -1 : 1).slice(0, 3);
+            return out;
+        }
+
+        function renderSkillInsights() {
+            const box = document.getElementById('tree-insights'); if (!box || !tree()) return;
+            const I = computeSkillInsights(), N = id => tree().nodes[id];
+            const row = (html, actions = '') => `<div class="flex items-center gap-3 py-2 border-b border-white/5 last:border-0"><div class="flex-1 min-w-0 text-[13px] leading-snug">${html}</div>${actions ? `<div class="flex gap-1.5 shrink-0">${actions}</div>` : ''}</div>`;
+            const btn = (label, act, arg, main) => `<button data-ins="${act}" data-arg="${esc(arg)}" class="px-2.5 py-1.5 rounded-full text-[11px] font-bold ${main ? 'bg-[#00ff9f] text-black' : 'bg-white/5 text-gray-300'}">${label}</button>`;
+            let h = '';
+            if (I.discover.length) h += `<div class="text-[11px] font-bold text-emerald-300 mt-1">🌱 Yeni bir yetenek doğuyor</div>` + I.discover.map(d => row(`<b>${esc(d.name)}</b> <span class="text-gray-400">· ${d.count} kez yaptın, hiçbir yeteneğe uymuyor</span>`, btn('Yetenek yap', 'discover', d.stem, true) + btn('Yoksay', 'nodiscover', d.stem))).join('');
+            if (I.split.length) h += `<div class="text-[11px] font-bold text-sky-300 mt-3">🌿 Uzmanlaşma</div>` + I.split.map(x => { const n = N(x.id); const nm = x.kw.replace(/^./, c => c.toLocaleUpperCase('tr-TR')); return row(`${esc(n.icon)} <b>${esc(n.name)}</b> içinde <b>${esc(nm)}</b> ${x.count} kez geçti. Ayrı bir dal olsun mu?`, btn('Ayır', 'split', x.id + ':' + x.kw, true) + btn('Hayır', 'nosplit', x.id + ':' + x.kw)); }).join('');
+            if (I.synergy.length) h += `<div class="text-[11px] font-bold text-amber-300 mt-3">🔗 Birlikte büyüyorlar</div>` + I.synergy.map(x => row(`${esc(N(x.a).icon)} <b>${esc(N(x.a).name)}</b> + ${esc(N(x.b).icon)} <b>${esc(N(x.b).name)}</b> <span class="text-gray-400">· ${x.days} gün aynı gün çalıştın</span>`, btn('Bağla', 'link', x.a + '|' + x.b, true) + btn('Hayır', 'nolink', x.a + '|' + x.b))).join('');
+            if (I.forecast.length) h += `<div class="text-[11px] font-bold text-purple-300 mt-3">🔮 Bu tempoyla</div>` + I.forecast.map(f => { const n = N(f.id), nt = tierOf(f.lvl + 1) > tierOf(f.lvl); return row(`${esc(n.icon)} <b>${esc(skillDisplayName(n, f.lvl))}</b> → <b>${f.days} günde</b> Lv ${f.lvl + 1}${nt ? ` <span class="text-amber-300">⬆️ evrim!</span>` : ''}`); }).join('');
+            if (I.fading.length) h += `<div class="text-[11px] font-bold text-gray-400 mt-3">🍂 Solmaya başladı</div>` + I.fading.map(f => { const n = N(f.id); const d = f.last ? Math.round((Date.now() - new Date(f.last + 'T12:00').getTime()) / 864e5) : null; return row(`${esc(n.icon)} <b>${esc(n.name)}</b> <span class="text-gray-400">· ${d ? d + ' gündür' : 'uzun süredir'} çalışmadın</span>`); }).join('');
+            box.classList.toggle('hidden', !h);
+            box.innerHTML = h ? `<h3 class="text-sm font-bold mb-1">🧭 Harita seni izliyor</h3><div class="text-[11px] text-gray-500 mb-1">Yaptıklarına bakıp önerir. Hiçbirini kendi kendine uygulamaz.</div>${h}` : '';
+        }
+
+        document.getElementById('section-tree').addEventListener('click', async (e) => {
+            const b = e.target.closest('[data-ins]'); if (!b) return;
+            const act = b.dataset.ins, arg = b.dataset.arg, memo = treeMemo(), nodes = tree().nodes;
+            const logs = localState.actionLogs || [];
+            if (act === 'discover') {
+                const d = computeSkillInsights().discover.find(x => x.stem === arg); if (!d) return;
+                const name = (prompt('Yeni yeteneğin adı:', d.name) || '').trim(); if (!name) return;
+                const icon = (prompt('Simgesi (bir emoji):', '🌱') || '🌱').trim().slice(0, 4);
+                const id = 'u' + Date.now().toString(36);
+                nodes[id] = { id, name, icon, parent: d.root, kw: [d.stem], xp: 0, passiveXp: 0, links: [] };
+                let got = 0;
+                for (const it of [...logs, ...(localState.routines || []), ...(localState.directives || [])]) {
+                    if (it.skillId && nodes[it.skillId]) continue;
+                    if (!trLower(it.text).split(/[^a-zçğıöşüâîû0-9]+/u).some(w => stemOf(w) === d.stem)) continue;
+                    it.skillId = id; if (it.dateStr) got += Number(it.xp) || 0;
+                }
+                nodes[id].xp = got; nodes[id].tier = tierOf(skillLevel(got).lvl);
+                treeCollapsed.delete(d.root); treeSelected = id;
+                triggerAlert(`🌱 ${esc(icon)} ${esc(name)} doğdu! Geçmişten ${got} XP ile başladı.`);
+                try { celebrate(icon); playSynthSound('success'); } catch (e2) {}
+            } else if (act === 'nodiscover') memo.stems.push(arg);
+            else if (act === 'split') {
+                const [id, kw] = arg.split(':'); const n = nodes[id]; if (!n) return;
+                const nm = (prompt('Yeni dalın adı:', kw.replace(/^./, c => c.toLocaleUpperCase('tr-TR'))) || '').trim(); if (!nm) return;
+                const nid = 'u' + Date.now().toString(36);
+                nodes[nid] = { id: nid, name: nm, icon: n.icon, parent: n.parent, kw: [kw], xp: 0, passiveXp: 0, links: [] };
+                n.kw = n.kw.filter(k => trLower(k) !== kw);
+                let moved = 0;
+                for (const l of logs) if (l.skillId === id && kwHit(trLower(l.text), kw)) { l.skillId = nid; moved += Number(l.xp) || 0; }
+                for (const it of [...(localState.routines || []), ...(localState.directives || [])]) if (it.skillId === id && kwHit(trLower(it.text), kw)) it.skillId = nid;
+                moved = Math.min(moved, n.xp || 0); n.xp = (n.xp || 0) - moved; nodes[nid].xp = moved;
+                nodes[nid].tier = tierOf(skillLevel(moved).lvl); n.tier = tierOf(skillLevel(totalXp(id)).lvl);
+                treeSelected = nid;
+                triggerAlert(`🌿 ${esc(nm)} ayrı bir dal oldu (${moved} XP taşındı).`);
+            } else if (act === 'nosplit') memo.splits.push(arg);
+            else if (act === 'link') {
+                const [a, c] = arg.split('|'); if (!nodes[a] || !nodes[c]) return;
+                (nodes[a].links ||= []).push({ to: c, pct: 10 }); (nodes[c].links ||= []).push({ to: a, pct: 10 });
+                triggerAlert(`🔗 ${esc(nodes[a].name)} ve ${esc(nodes[c].name)} artık birbirine %10 pasif XP veriyor.`);
+            } else if (act === 'nolink') memo.pairs.push(arg);
+            else return;
+            playSynthSound('click');
+            renderSkillTree();
+            await securePersistVault();
+        });
 
         function renderNodeInfo() {
             const box = document.getElementById('tree-node-info');
@@ -1834,7 +2003,7 @@
             box.innerHTML = `
             <div class="bg-[#0a1814] border border-amber-500/30 rounded p-3 space-y-2">
                 <div class="flex justify-between items-center">
-                    <span class="text-sm font-bold text-white">${esc(n.icon)} ${esc(n.name)}</span>
+                    <span class="text-sm font-bold text-white">${esc(n.icon)} ${esc(leaf ? skillDisplayName(n, L.lvl) : n.name)}${leaf ? ` <span class="text-[11px] font-semibold text-gray-400">· ${TIER_NAME[tierOf(L.lvl)]}${tierOf(L.lvl) < 4 ? ` (sonraki evrim Lv ${TIER_AT[tierOf(L.lvl)]})` : ''}</span>` : ''}</span>
                     <span class="text-[10px] font-mono text-[#00ff9f]">LVL ${L.lvl} · ${xp.toLocaleString('tr-TR')} XP</span>
                 </div>
                 ${barHtml(L.pct)}

@@ -35,6 +35,7 @@
     --color-cyan-400: oklch(78.9% 0.154 211.53);
     --color-cyan-500: oklch(71.5% 0.143 215.221);
     --color-cyan-950: oklch(30.2% 0.056 229.695);
+    --color-sky-300: oklch(82.8% 0.111 230.318);
     --color-blue-400: oklch(70.7% 0.165 254.624);
     --color-purple-300: oklch(82.7% 0.119 306.383);
     --color-purple-400: oklch(71.4% 0.203 305.504);
@@ -1755,6 +1756,9 @@
   .text-red-400 {
     color: var(--color-red-400);
   }
+  .text-sky-300 {
+    color: var(--color-sky-300);
+  }
   .text-white {
     color: var(--color-white);
   }
@@ -1917,6 +1921,12 @@
     .group-hover\:opacity-100:is(:where(.group):hover *) {
       opacity: 100%;
     }
+  }
+  .last\:border-0:last-child {
+    border-style: var(--tw-border-style);
+    border-width: 0px;
+  }
+  @media (hover: hover) {
     .hover\:border-\[\#00ff9f\]\/30:hover {
       border-color: color-mix(in oklab, #00ff9f 30%, transparent);
     }
