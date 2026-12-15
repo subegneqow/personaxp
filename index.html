@@ -338,6 +338,7 @@
                 <button onclick="window.openMonthlyReport()" class="ps-row">📅 <span>Aylık karne</span><b>›</b></button>
                 <button onclick="document.getElementById('reminder-btn').click()" class="ps-row">🔔 <span>Hatırlatmalar</span><b>›</b></button>
                 <button onclick="document.getElementById('backup-btn').click()" class="ps-row">💾 <span>Veri kasası (yedek)</span><b>›</b></button>
+                <button onclick="window.copyWidgetId()" class="ps-row">📱 <span>Widget kimliğini kopyala</span><b>›</b></button>
                 <button onclick="document.getElementById('auth-btn').click()" class="ps-row">👤 <span id="ps-auth-label">Hesap</span><b>›</b></button>
             </div>
             
@@ -2413,14 +2414,87 @@
             writeLog(`${old.length} eski kayıt arşive taşındı (${id}).`);
         }
 
+        // ===== iPhone widget özeti =====
+        // Widget Firebase'e giriş yapamaz; bu yüzden her kayıtta tahmin edilemez ID'li, herkesin
+        // okuyabildiği küçük bir belge yazılır: widgets/{widgetId}. İçinde SADECE seviye, XP, seri,
+        // istatistikler ve bugünün görevleri var. Günlük, gelir, notlar, koç sohbeti asla girmez.
+        function buildWidgetSummary() {
+            const today = getTodayStr();
+            const lvl = calculateLevelDetails(localState.xp || 0);
+            const st = localState.streak || {};
+            const stats = {};
+            for (const k of ['LRN', 'HLT', 'MNT', 'FIN', 'PRO', 'SOC']) stats[k] = Math.round(Number(localState.stats?.[k]) || 0);
+            const clip = s => String(s ?? '').slice(0, 60);
+            const routines = (localState.routines || []).map(r => ({
+                title: clip(r.text), xp: Number(r.xp) || 0, kind: 'routine', done: r.lastCompletedDate === today
+            }));
+            const tasks = (localState.directives || [])
+                .slice()
+                .sort((a, b) => String(a.due || '9999').localeCompare(String(b.due || '9999')))
+                .map(d => ({
+                    title: clip(d.text), xp: Number(d.xp) || 0, kind: 'task', done: false,
+                    due: d.due || null, late: !!(d.penalized || (d.due && d.due < today))
+                }));
+            // Önce yapılmamışlar (gecikenler ve bugünküler başta), sonra bugün yapılan rutinler
+            const open = [...tasks.filter(t => t.due && t.due <= today), ...routines.filter(r => !r.done), ...tasks.filter(t => !(t.due && t.due <= today))];
+            const todayList = [...open, ...routines.filter(r => r.done)].slice(0, 12);
+            const xpToday = (localState.actionLogs || []).filter(l => l.dateStr === today).reduce((s, l) => s + (Number(l.xp) || 0), 0);
+            return {
+                v: 1,
+                name: clip(localState.customName || 'Alp'),
+                xp: localState.xp || 0,
+                level: lvl.level,
+                rank: rankTitle(lvl.level),
+                levelPct: lvl.percentage,
+                xpInLevel: lvl.earnedInLevel,
+                xpLevelSize: lvl.neededInLevel,
+                xpToNext: lvl.remaining,
+                streak: {
+                    current: st.current || 0,
+                    best: st.best || st.current || 0,
+                    shields: st.shields ?? 0,
+                    doneToday: st.lastActiveDate === today && !!st.dailyCompleted
+                },
+                stats,
+                today: todayList,
+                xpToday,
+                date: today,
+                updatedAt: Date.now()
+            };
+        }
+
+        async function pushWidgetSummary() {
+            if (!currentUser) return;
+            try {
+                if (!localState.widgetId) {
+                    localState.widgetId = crypto.randomUUID();
+                    try { localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(localState)); } catch (e) {}
+                }
+                await setDoc(doc(db, 'widgets', localState.widgetId), { ...buildWidgetSummary(), owner: currentUser.uid });
+            } catch (err) {
+                console.warn("Widget özeti yazılamadı (ana kayıt etkilenmedi).", err);
+            }
+        }
+
+        window.copyWidgetId = async () => {
+            if (!currentUser) { triggerAlert("Widget için önce Google ile bağlan.", 'error'); return; }
+            if (!localState.widgetId) await pushWidgetSummary();
+            const id = localState.widgetId;
+            if (!id) return;
+            try { await navigator.clipboard.writeText(id); triggerAlert("📱 Widget kimliği kopyalandı. Claude'a gönderebilirsin."); }
+            catch (e) { prompt("Widget kimliği:", id); }
+        };
+
         async function pushToCloud() {
             if (!currentUser) return;
             try {
                 await archiveOldLogsIfNeeded();
+                if (!localState.widgetId) localState.widgetId = crypto.randomUUID();
                 const safeData = JSON.parse(JSON.stringify(localState));
                 await setDoc(cloudDocRef(currentUser.uid), safeData);
                 setSyncStatus('ok');
                 cloudErrorShown = false;
+                await pushWidgetSummary();
             } catch (err) {
                 console.warn("Bulut eşitleme hatası, yerel kasa devrede.", err);
                 setSyncStatus('error');
