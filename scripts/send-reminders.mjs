@@ -22,10 +22,20 @@ function buildMessage(st, today, hour) {
     const tasks = (st.directives || []).filter(d => d.due && d.due <= today && !d.penalized);
     const streak = st.streak || {};
     const streakDone = streak.lastActiveDate === today && streak.dailyCompleted;
-    if (!routines.length && !tasks.length && streakDone) return null; // her şey tamam, rahatsız etme
+    const journalDone = st.journalXpDate === today; // seri artık sadece günlük yazılınca sayılıyor
+    if (!routines.length && !tasks.length && streakDone && journalDone) return null; // her şey tamam, rahatsız etme
     const name = st.customName || "Alp";
     const risk = tasks.reduce((a, d) => a + 2 * (d.xp || 0), 0);
     const late = hour >= 20;
+    // Akşam: günlük yazılmadıysa en önemli hatırlatma bu, çünkü seri ona bağlı
+    if (late && !journalDone) {
+        const cur = streak.current || 0;
+        const extra = tasks.length ? ` · ${tasks.length} görev de bekliyor (−${risk} XP riski)` : routines.length ? ` · ${routines.length} rutin kaldı` : "";
+        return {
+            title: cur > 0 ? `📓 Günlüğünü yaz, ${cur} günlük serin tehlikede` : `📓 ${name}, bugünün günlüğünü yaz`,
+            body: `Birkaç cümle yeter, seri gece yarısına kadar sayılır.${extra}`
+        };
+    }
     if (tasks.length && (late || !routines.length)) {
         const list = tasks.slice(0, 2).map(d => d.text).join(", ") + (tasks.length > 2 ? ` +${tasks.length - 2}` : "");
         return {
