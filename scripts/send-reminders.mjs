@@ -22,18 +22,24 @@ function buildMessage(st, today, hour) {
     const tasks = (st.directives || []).filter(d => d.due && d.due <= today && !d.penalized);
     const streak = st.streak || {};
     const streakDone = streak.lastActiveDate === today && streak.dailyCompleted;
-    const journalDone = st.journalXpDate === today; // seri artık sadece günlük yazılınca sayılıyor
-    if (!routines.length && !tasks.length && streakDone && journalDone) return null; // her şey tamam, rahatsız etme
+    // Seri iki şartla sayılıyor: bugünün günlüğü + günlük minimum XP (her tamamlanan gün artar)
+    const journalDone = st.journalXpDate === today;
+    const dm = st.dailyMin || {};
+    const minXp = dm.raisedOn === today && dm.lastMet?.date === today ? dm.lastMet.min : (dm.value || 80);
+    const earned = (st.actionLogs || []).filter(l => l.dateStr === today && (Number(l.xp) || 0) > 0).reduce((a, l) => a + Number(l.xp), 0);
+    const xpShort = Math.max(0, minXp - earned);
+    if (!routines.length && !tasks.length && streakDone) return null; // her şey tamam, rahatsız etme
     const name = st.customName || "Alp";
     const risk = tasks.reduce((a, d) => a + 2 * (d.xp || 0), 0);
     const late = hour >= 20;
-    // Akşam: günlük yazılmadıysa en önemli hatırlatma bu, çünkü seri ona bağlı
-    if (late && !journalDone) {
+    // Akşam: günün şartları tamamlanmadıysa en önemli hatırlatma bu, çünkü seri ona bağlı
+    if (late && !streakDone && (!journalDone || xpShort)) {
         const cur = streak.current || 0;
+        const need = [!journalDone ? "günlüğünü yaz" : "", xpShort ? `${xpShort} XP daha kazan (${earned}/${minXp})` : ""].filter(Boolean).join(" ve ");
         const extra = tasks.length ? ` · ${tasks.length} görev de bekliyor (−${risk} XP riski)` : routines.length ? ` · ${routines.length} rutin kaldı` : "";
         return {
-            title: cur > 0 ? `📓 Günlüğünü yaz, ${cur} günlük serin tehlikede` : `📓 ${name}, bugünün günlüğünü yaz`,
-            body: `Birkaç cümle yeter, seri gece yarısına kadar sayılır.${extra}`
+            title: cur > 0 ? `🔥 ${cur} günlük serin tehlikede` : `⚡ ${name}, günü tamamla`,
+            body: `Gece yarısına kadar ${need}.${extra}`
         };
     }
     if (tasks.length && (late || !routines.length)) {

@@ -2290,6 +2290,25 @@
             localState.statLastActive[cat] = getTodayStr(); 
         }
 
+        // ---- GÜNLÜK MİNİMUM XP (her tamamlanan gün +5, tavan yok, seri kırılınca aynı kalır) ----
+        const DAILY_MIN_START = 80, DAILY_MIN_STEP = 5;
+        function dailyMinState() {
+            if (!localState.dailyMin || typeof localState.dailyMin.value !== 'number') localState.dailyMin = { value: DAILY_MIN_START, raisedOn: null };
+            return localState.dailyMin;
+        }
+        // Bugün gereken minimum: bugün zaten tamamlandıysa, tamamlarken geçerli olan değer
+        function todayMinXp(today = getTodayStr()) {
+            const dm = dailyMinState();
+            return dm.raisedOn === today && dm.lastMet?.date === today ? dm.lastMet.min : dm.value;
+        }
+        function todayEarnedXp(today = getTodayStr()) {
+            return (localState.actionLogs || []).filter(l => l.dateStr === today && (Number(l.xp) || 0) > 0).reduce((a, l) => a + Number(l.xp), 0);
+        }
+        function dayGate(today = getTodayStr()) {
+            const min = todayMinXp(today), earned = todayEarnedXp(today);
+            return { journal: localState.journalXpDate === today, xp: earned >= min, min, earned };
+        }
+
         function recordStreakAction() {
             if (!localState.streak) localState.streak = { current: 0, lastActiveDate: "", dailyCompleted: false, shields: 1 };
             const today = getTodayStr();
@@ -2322,17 +2341,27 @@
                 localState.streak.dailyCompleted = false;
             }
 
-            // ŞART: Günün serisi ancak bugünün günlüğü yazılınca (60+ karakter, +10 XP) sayılır.
-            // Görev ve rutinler XP kazandırmaya devam eder ama seriyi tek başına korumaz.
-            if (localState.journalXpDate !== today) {
-                if (localState.journalHintDate !== today) {
-                    localState.journalHintDate = today;
-                    setTimeout(() => triggerAlert('📓 Bugünün serisi günlüğünü yazınca sayılır. Birkaç cümle yeter.'), 900);
+            // ŞARTLAR: Günün serisi ancak (1) bugünün günlüğü yazılınca (60+ karakter) ve
+            // (2) bugün en az günlük minimum XP kazanılınca sayılır. Minimum her tamamlanan günle artar.
+            if (!localState.streak.dailyCompleted) {
+                const gate = dayGate(today);
+                if (!gate.journal) {
+                    if (localState.journalHintDate !== today) {
+                        localState.journalHintDate = today;
+                        setTimeout(() => triggerAlert('📓 Bugünün serisi günlüğünü yazınca sayılır. Birkaç cümle yeter.'), 900);
+                    }
+                    return;
                 }
-                return;
+                if (!gate.xp) {
+                    setTimeout(() => triggerAlert(`⚡ Günü tamamlamak için ${gate.min - gate.earned} XP daha (${gate.earned}/${gate.min}).`), 900);
+                    return;
+                }
             }
 
             if (!localState.streak.dailyCompleted) {
+                // Bugün tamamlandı: yarının minimumu yükselir. Seri kırılsa da minimum düşmez.
+                const dm = dailyMinState();
+                if (dm.raisedOn !== today) { dm.value += DAILY_MIN_STEP; dm.raisedOn = today; dm.lastMet = { date: today, min: dm.value - DAILY_MIN_STEP }; }
                 localState.streak.current++;
                 localState.streak.lastActiveDate = today;
                 localState.streak.dailyCompleted = true;
@@ -2468,6 +2497,7 @@
                 stats,
                 today: todayList,
                 xpToday,
+                day: (() => { const g = dayGate(today); return { min: g.min, earned: g.earned, journal: g.journal }; })(),
                 date: today,
                 updatedAt: Date.now()
             };
@@ -2649,12 +2679,13 @@
             
             const statusBadge = document.getElementById('streak-status');
             const streakToday = localState.streak?.lastActiveDate === getTodayStr() && localState.streak?.dailyCompleted;
-            const needJournal = !streakToday && localState.journalXpDate !== getTodayStr();
+            const gate = dayGate();
+            const needJournal = !streakToday && !gate.journal;
             if (streakToday) {
                 statusBadge.innerText = "Bugün aktif ✔";
                 statusBadge.className = "text-[10px] px-2.5 py-1 bg-emerald-950/40 border border-emerald-500/30 text-emerald-400 font-bold rounded uppercase tracking-wider block";
-            } else if (needJournal) {
-                statusBadge.innerText = "📓 Günlük bekliyor";
+            } else if (needJournal || !gate.xp) {
+                statusBadge.innerText = [needJournal ? "📓 Günlük" : "", !gate.xp ? `⚡ ${gate.earned}/${gate.min} XP` : ""].filter(Boolean).join(" · ") + " bekliyor";
                 statusBadge.className = "text-[10px] px-2.5 py-1 bg-amber-950/40 border border-amber-500/40 text-amber-300 font-bold rounded uppercase tracking-wider block cursor-pointer";
             } else {
                 statusBadge.innerText = "Bugün pasif";
