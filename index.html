@@ -4050,7 +4050,9 @@ Kurallar:
                     } catch (e) {
                         lastErr = e;
                         // model bulunamadıysa sıradaki modeli dene
-                        if (/COACH_TIMEOUT|404|400|invalid|not.?found|not supported|is not available/i.test(String(e?.message || e)) && coachModelIdx < COACH_MODELS.length - 1) { coachModelIdx++; reply.text = ''; reply.status = 'Daha hızlı modele geçiliyor…'; renderCoach(); continue; }
+                        const em = String(e?.message || e), quota = /429|quota|resource.?exhausted|rate/i.test(em);
+                        // Her modelin ayrı günlük kotası var: biri dolunca sıradakine geç
+                        if ((quota || /COACH_TIMEOUT|404|400|invalid|not.?found|not supported|is not available/i.test(em)) && coachModelIdx < COACH_MODELS.length - 1) { coachModelIdx++; reply.text = ''; reply.status = quota ? 'Bu modelin günlük hakkı doldu, diğerine geçiliyor…' : 'Daha hızlı modele geçiliyor…'; renderCoach(); continue; }
                         break;
                     }
                 }
