@@ -748,6 +748,9 @@
                         </div>
                         <button id="coach-clear" class="text-[10px] border border-gray-600 text-gray-400 px-2 py-1 rounded hover:text-white">Temizle</button>
                     </div>
+                    <a id="claude-coach-link" href="https://claude.ai/artifact/A4Lkv4QesvESQVmrSsxU6g" target="_blank" rel="noopener" onclick="window.copyClaudeContext()" class="flex items-center justify-between gap-3 rounded border border-orange-300/30 bg-orange-300/10 px-3 py-2.5 text-xs text-orange-100 hover:bg-orange-300/20">
+                        <span><b class="text-orange-200">✳️ Claude Koç'u aç</b><br><span class="text-[10px] text-gray-400">Verilerin kopyalanır; açılan sayfada "Verileri güncelle" → yapıştır.</span></span><span class="text-lg">›</span>
+                    </a>
                     <div id="coach-messages" class="space-y-2 overflow-y-auto pr-1" style="height:min(55vh,460px)"></div>
                     <div class="flex flex-wrap gap-1.5">
                         <button onclick="window.coachQuick('combo')" class="text-[10px] border border-[#00ff9f]/30 text-[#00ff9f] px-2 py-1 rounded hover:bg-[#00ff9f]/10">🔗 İlgi alanlarımı birleştir</button>
@@ -4078,6 +4081,37 @@ Kurallar:
             week: "Son iki haftamı kısaca değerlendir: neyi iyi yaptım, neyi ihmal ettim?"
         };
         window.coachQuick = (k) => askCoach(COACH_PROMPTS[k]);
+
+        // Claude Koç (Claude içindeki sayfa) için veri metni: panoya kopyalanır, orada yapıştırılır
+        function buildClaudeContext() {
+            const lines = ['PERSONAXP-VERİ v1', buildCoachContext()];
+            const lvl = calculateLevelDetails(localState.xp || 0);
+            lines.push(`Seviye ilerlemesi %${Math.round(lvl.percentage || 0)}, sonraki seviyeye ${lvl.remaining} XP.`);
+            const g = dayGate();
+            const done = localState.streak?.lastActiveDate === getTodayStr() && localState.streak?.dailyCompleted;
+            lines.push(`Günün durumu: ${done ? 'tamamlandı' : `${g.journal ? 'günlük yazıldı' : 'günlük yazılmadı'}, ${g.earned}/${g.min} XP`}`);
+            lines.push(`Rutinlerin alışkanlık durumu: ${(localState.routines || []).map(r => `${r.text} (%${Math.round(routineMult(r) * 100)})`).join(', ') || 'yok'}`);
+            for (const c of teacherState().courses) {
+                lines.push(`Kurs ${c.name}: ${c.levels}, hedef ${c.goal}, günde ${c.minutes} dk. Tercih: ${c.style || '-'}`);
+                const i = teacherDayIdx(c);
+                if (c.week && i >= 0 && i <= 6) {
+                    const day = c.week.days[i];
+                    const open = new Set((localState.directives || []).filter(d => d.teacher?.course === c.id && d.due === getTodayStr()).map(d => d.teacher.title));
+                    lines.push(`  Bu hafta: ${c.week.theme} (hedef: ${c.week.goal}). Bugün ${i + 1}. gün, odak: ${day.focus}.`);
+                    day.tasks.forEach(t => lines.push(`  - ${open.has(t.title) ? '[ ]' : '[x]'} ${TEACHER_SKILLS[t.skill]}: ${t.title} (${t.minutes} dk) — ${t.detail}`));
+                }
+                const by = {};
+                (c.log || []).slice(-40).forEach(l => { by[l.skill] = by[l.skill] || [0, 0]; by[l.skill][l.done ? 0 : 1]++; });
+                const h = Object.entries(by).map(([k, [d, m]]) => `${k} ${d} yapıldı/${m} kaçtı`).join(', ');
+                if (h) lines.push(`  Ders geçmişi: ${h}`);
+            }
+            return lines.join('\n');
+        }
+        window.copyClaudeContext = () => {
+            const t = buildClaudeContext();
+            try { navigator.clipboard.writeText(t).then(() => triggerAlert("✳️ Verilerin kopyalandı. Claude Koç'ta \"Verileri güncelle\" → yapıştır."), () => prompt('Bu metni kopyala:', t)); }
+            catch (e) { prompt('Bu metni kopyala:', t); }
+        };
         document.getElementById('coach-send').onclick = () => { const i = document.getElementById('coach-input'); const v = i.value; i.value = ''; askCoach(v); };
         document.getElementById('coach-input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); document.getElementById('coach-send').click(); } });
         document.getElementById('coach-clear').onclick = () => { if (!confirm("Sohbet temizlensin mi?")) return; coachMessages = []; saveCoachMessages(); renderCoach(); };
