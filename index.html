@@ -2465,7 +2465,7 @@
             for (const k of ['LRN', 'HLT', 'MNT', 'FIN', 'PRO', 'SOC']) stats[k] = Math.round(Number(localState.stats?.[k]) || 0);
             const clip = s => String(s ?? '').slice(0, 60);
             const routines = (localState.routines || []).map(r => ({
-                title: clip(r.text), xp: Number(r.xp) || 0, kind: 'routine', done: r.lastCompletedDate === today
+                title: clip(r.text), xp: routineXpNow(r), kind: 'routine', done: r.lastCompletedDate === today
             }));
             const tasks = (localState.directives || [])
                 .slice()
@@ -2950,9 +2950,10 @@
                 <div class="${isCompletedToday ? 'bg-[#050a08] opacity-50 border-gray-800' : 'bg-[#0a1814] border-yellow-500/20'} border p-2.5 rounded flex items-center justify-between transition-all group">
                     <div>
                         <div class="text-xs font-bold ${isCompletedToday ? 'text-gray-500 line-through' : 'text-yellow-300'}">${esc(r.text)}</div>
-                        <div class="text-[9px] text-gray-400 mt-0.5 flex flex-wrap items-center gap-1"><span>${r.cat}${r.subcat ? ` + ${r.subcat}` : ''} • +${r.xp} XP</span>${skillTagHtml(r, 'routine')}</div>
+                        <div class="text-[9px] text-gray-400 mt-0.5 flex flex-wrap items-center gap-1"><span>${r.cat}${r.subcat ? ` + ${r.subcat}` : ''} • +${routineXpNow(r)} XP${routineIsNew(r) ? ' <span class="text-[#00ff9f]">✨ ilk sefer bonusu</span>' : routineMult(r) < 1 ? ` <span class="text-amber-400">(%${Math.round(routineMult(r) * 100)} · alışkanlık)</span>` : ''}${r.tier > 1 ? ` • Sv ${r.tier}` : ''}</span>${skillTagHtml(r, 'routine')}</div>
                     </div>
                     <div class="flex items-center space-x-2">
+                        ${!isCompletedToday && routineMult(r) < 1 ? `<button class="px-2 py-1 border border-amber-500/40 text-amber-300 font-bold text-[10px] rounded" onclick="window.levelUpRoutine('${r.id}')" title="Zorlaştır">⬆ Zorlaştır</button>` : ''}
                         <button class="text-gray-600 hover:text-red-500 px-2 transition-colors opacity-0 group-hover:opacity-100" onclick="window.deleteRoutine('${r.id}')" title="Sil">✕</button>
                         ${isCompletedToday 
                             ? `<span class="text-[9px] text-gray-500 font-bold border border-gray-700 px-2 py-1 rounded">Yapıldı ✔</span>` 
@@ -2986,6 +2987,35 @@
             }
         };
 
+        // ---- ALIŞKANLIK YORGUNLUĞU: aynı rutin tekrarlandıkça XP'si azalır, zorlaştırınca tam değere döner ----
+        // İlk 7 tekrar tam XP, sonra 30. tekrara kadar yavaşça %50'ye iner. Hiç yapılmamış yeni rutin ilk seferde +%50.
+        const FATIGUE_FREE = 7, FATIGUE_FULL = 30, FATIGUE_FLOOR = 0.5, NEW_BONUS = 0.5;
+        function routineMult(r) {
+            const n = r.reps || 0;
+            if (n < FATIGUE_FREE) return 1;
+            return Math.max(FATIGUE_FLOOR, 1 - (1 - FATIGUE_FLOOR) * Math.min(1, (n - FATIGUE_FREE) / (FATIGUE_FULL - FATIGUE_FREE)));
+        }
+        const routineIsNew = (r) => !r.lastCompletedDate && !r.reps;
+        function routineXpNow(r) {
+            const base = r.xp || 0;
+            return routineIsNew(r) ? Math.round(base * (1 + NEW_BONUS)) : Math.max(1, Math.round(base * routineMult(r)));
+        }
+        window.levelUpRoutine = async (id) => {
+            const r = localState.routines.find(x => String(x.id) === String(id)); if (!r) return;
+            const text = prompt('Rutini zorlaştır: yeni hâlini yaz (ör. "SABAH 20 ŞINAV" → "SABAH 30 ŞINAV")', r.text);
+            if (text === null) return;
+            const t = text.trim();
+            if (!t || t === r.text) { triggerAlert('Zorlaştırmak için rutini değiştirmelisin (daha fazla, daha uzun, daha zor).', 'error'); return; }
+            const xpIn = prompt('Yeni XP değeri:', String((r.xp || 0) + 5));
+            if (xpIn === null) return;
+            const xp = Math.max(1, Math.round(+xpIn) || r.xp || 10);
+            writeLog(`[SEVİYE ATLADI] "${r.text}" → "${t}" (${r.xp} → ${xp} XP)`, "BİLGİ");
+            r.text = t; r.xp = xp; r.reps = 0; r.tier = (r.tier || 1) + 1;
+            playSynthSound('success');
+            triggerAlert(`⬆ Rutin zorlaştı (seviye ${r.tier}): XP yeniden tam değerde.`);
+            await securePersistVault(); updateDashboardUI();
+        };
+
         window.completeRoutine = async (id) => {
             try {
                 const routine = localState.routines.find(r => String(r.id) === String(id));
@@ -2993,13 +3023,18 @@
                 
                 if (routine.lastCompletedDate === getTodayStr()) return;
 
-                localState.xp = (localState.xp || 0) + (routine.xp || 0);
-                increaseStat(routine.cat, 10);
+                const wasNew = routineIsNew(routine), mult = routineMult(routine);
+                const gained = routineXpNow(routine);
+                localState.xp = (localState.xp || 0) + gained;
+                increaseStat(routine.cat, wasNew ? 10 : Math.max(3, Math.round(10 * mult)));
                 if (routine.subcat) increaseStat(routine.subcat, 5);
                 
                 routine.lastCompletedDate = getTodayStr();
+                routine.reps = (routine.reps || 0) + 1;
+                if (wasNew) triggerAlert(`✨ Yeni deneyim! İlk sefer bonusu: +${gained} XP`);
+                else if (mult < 1 && routine.reps % 5 === 0) setTimeout(() => triggerAlert(`🔁 "${routine.text}" artık alışkanlık (%${Math.round(mult * 100)} XP). Zorlaştırırsan tam XP'ye döner.`), 1200);
 
-                recordActionLog(`[RUTİN] ${routine.text}`, routine.xp, routine.cat, routine.skillId);
+                recordActionLog(`[RUTİN] ${routine.text}`, gained, routine.cat, routine.skillId);
                 recordStreakAction(); 
                 playSynthSound('success');
                 writeLog(`[RUTİN] "${routine.text}" yapıldı.`);
