@@ -4005,7 +4005,7 @@ Kurallar:
         function coachErrorText(e) {
             const msg = String(e?.message || e);
             if (/app.?check|appcheck|attestation|recaptcha/i.test(msg)) return "Güvenlik doğrulaması (App Check) eksik. Kurulumun son adımını birlikte yapacağız; Claude'a bu mesajı göster.";
-            if (/429|quota|resource.?exhausted|rate/i.test(msg)) return "Ücretsiz kullanım sınırı doldu. Biraz bekleyip tekrar dene (günlük sınır gece sıfırlanır).";
+            if (/429|quota|resource.?exhausted|rate/i.test(msg)) return "Ücretsiz günlük Gemini sınırı doldu. Sınır Türkiye saatiyle yaklaşık 10:00-11:00 arasında sıfırlanır; o zamana kadar Koç cevap veremez, sitenin geri kalanı normal çalışır.";
             if (/403|permission|api.*not.*enabled|has not been used/i.test(msg)) return "Firebase'de AI Logic izni yok gibi görünüyor. Hata: " + msg.slice(0, 160);
             if (/failed to fetch|network/i.test(msg)) return "İnternet bağlantısı yok ya da sunucuya ulaşılamadı.";
             if (/COACH_TIMEOUT/.test(msg)) return "Koç 30 saniyede cevap veremedi. Biraz sonra tekrar dene.";
