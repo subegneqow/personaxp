@@ -730,6 +730,16 @@
             </div>
 
             <div id="section-coach" class="hidden space-y-4">
+                <div id="teacher-card" class="bg-[#07110e] border border-cyan-400/25 rounded p-4 space-y-3">
+                    <div class="flex justify-between items-center border-b border-cyan-400/10 pb-3">
+                        <div>
+                            <h3 class="text-xs text-cyan-300 font-bold uppercase tracking-wider">📚 Öğretmen</h3>
+                            <span class="text-[10px] text-gray-400">Seviyene göre haftalık plan, her gün bugünün dersi</span>
+                        </div>
+                        <button onclick="window.teacherAddCourse()" class="text-[10px] border border-cyan-400/30 text-cyan-300 px-2 py-1 rounded hover:bg-cyan-400/10">+ Kurs</button>
+                    </div>
+                    <div id="teacher-body" class="space-y-4"></div>
+                </div>
                 <div class="bg-[#07110e] border border-[#00ff9f]/20 rounded p-4 space-y-3">
                     <div class="flex justify-between items-center border-b border-[#00ff9f]/10 pb-3">
                         <div>
@@ -2178,7 +2188,7 @@
             for (const d of localState.directives || []) {
                 if (!d.due) { d.due = today; continue; } // eski görevler: bugünden itibaren sayılır
                 if (d.due < today && !d.penalized) {
-                    const pen = 2 * (d.xp || 0);
+                    const pen = (d.teacher ? 1 : 2) * (d.xp || 0);
                     d.penalized = true;
                     localState.spentXp = (localState.spentXp || 0) + pen;
                     if (!Array.isArray(localState.rewardLog)) localState.rewardLog = [];
@@ -2977,6 +2987,7 @@
                 if (task.subcat) increaseStat(task.subcat, 5);
                 
                 recordActionLog(`[GÖREV] ${task.text}`, task.xp, task.cat, task.skillId);
+                if (task.teacher) teacherLogResult(task, true);
                 recordStreakAction(); 
                 playSynthSound('success');
                 writeLog(`[GÖREV] "${task.text}" tamamlandı.`);
@@ -4071,6 +4082,204 @@ Kurallar:
         renderCoach();
         // ================== /AI KOÇ ==================
 
+        // ================== ÖĞRETMEN ==================
+        // Her kurs için seviyeye göre 7 günlük plan (Gemini, JSON). Her gün o günün dersleri "Görevler"e eklenir
+        // (son gün bugün, öğretmen etiketiyle). Yapılan/kaçan dersler bir sonraki haftanın planına girer.
+        const TEACHER_SKILLS = { okuma: '📖 Okuma', dinleme: '🎧 Dinleme', kelime: '🧠 Kelime', yazma: '✍️ Yazma', konusma: '🗣️ Konuşma', gramer: '🧩 Gramer' };
+        function teacherState() {
+            if (!localState.teacher || !Array.isArray(localState.teacher.courses)) {
+                localState.teacher = { courses: [{
+                    id: 'en', flag: '🇬🇧', name: 'İngilizce', lang: 'İngilizce',
+                    levels: 'Genel A2, Dinleme A2, Okuma A1 (EF SET 33)', goal: 'B1', minutes: 120,
+                    style: 'Gramer az olsun, sıkılmamak önemli; çok okuma ve dinleme. Okuma en zayıf yön.',
+                    week: null, log: [], insertedOn: null, autoTried: null
+                }] };
+            }
+            return localState.teacher;
+        }
+        const teacherDayIdx = (c, today = getTodayStr()) => c.week ? Math.round((new Date(today) - new Date(c.week.start)) / 864e5) : -1;
+        const teacherXp = (min) => Math.max(5, Math.min(60, Math.round((Number(min) || 15) * 0.7)));
+        const normSkill = (k) => { const x = String(k || '').toLocaleLowerCase('tr-TR').replace('ş', 's').replace('ı', 'i'); return TEACHER_SKILLS[x] ? x : (/konu/.test(x) ? 'konusma' : /dinle|listen/.test(x) ? 'dinleme' : /oku|read/.test(x) ? 'okuma' : /yaz|writ/.test(x) ? 'yazma' : /gram/.test(x) ? 'gramer' : 'kelime'); };
+
+        function teacherLogResult(task, done) {
+            const c = teacherState().courses.find(x => x.id === task.teacher.course); if (!c) return;
+            c.log = (c.log || []).concat({ date: task.teacher.day, skill: task.teacher.skill, title: task.teacher.title, done }).slice(-80);
+        }
+
+        const TEACHER_SYSTEM = `Sen sabırlı ama ciddi bir dil öğretmenisin. Öğrencin Türk, ana dili Türkçe. Ona HAFTALIK bir ders planı hazırlarsın.
+Kurallar:
+- Seviyeye tam uygun ol (CEFR). Zayıf beceriye (örn. okuma) daha çok zaman ver, ama her gün en az 2 farklı beceri olsun.
+- Her gün toplam süre öğrencinin günlük dakikasına yakın olsun; görevler 10-40 dakikalık parçalar.
+- Somut ol: ne okuyacak/dinleyecek, ne kadar, sonunda ne üretecek (örn. "5 yeni kelimeyle 5 cümle yaz"). Yalnızca iyi bilinen ücretsiz kaynakları adıyla öner (BBC Learning English, VOA Learning English, British Council LearnEnglish, graded readers gibi); link UYDURMA.
+- Hafta bir temaya bağlı olsun ve gün gün zorlaşsın; 7. gün kısa tekrar + kendini sınama olsun.
+- Geçen hafta kaçırılan becerileri bu hafta biraz daha kısa ve kolay parçalarla tekrar ver.
+- Talimatlar Türkçe; çalışılacak örnek kelime/ifadeler hedef dilde.
+- SADECE JSON döndür: {"theme":"kısa tema","goal":"haftanın sonunda yapabileceği tek şey","days":[{"focus":"günün odağı","note":"öğretmenin 1-2 cümlelik notu","tasks":[{"skill":"okuma|dinleme|kelime|yazma|konusma|gramer","title":"en fazla 6 kelime","detail":"1-2 cümle, somut","minutes":20}]}]} ve days tam 7 eleman.`;
+
+        function teacherPrompt(c) {
+            const recent = (c.log || []).slice(-40);
+            const by = {};
+            recent.forEach(l => { const k = l.skill || 'diğer'; by[k] = by[k] || [0, 0]; by[k][l.done ? 0 : 1]++; });
+            const hist = Object.entries(by).map(([k, [d, m]]) => `${k}: ${d} yapıldı, ${m} kaçtı`).join('; ') || 'ilk hafta';
+            return `Ders: ${c.lang}
+Seviyesi: ${c.levels}
+Hedef: ${c.goal}
+Günlük süre: ${c.minutes} dakika
+Öğrencinin tercihi: ${c.style || '-'}
+Geçen haftalar: ${hist}
+${c.week ? `Önceki haftanın teması: ${c.week.theme}` : ''}
+Bugünün tarihi: ${getTodayStr()} (1. gün bugün).`;
+        }
+
+        let teacherBusy = false;
+        async function teacherGenerateWeek(courseId) {
+            const c = teacherState().courses.find(x => x.id === courseId); if (!c || teacherBusy) return;
+            if (!currentUser) { triggerAlert('Öğretmen için önce Google ile bağlan.', 'error'); return; }
+            teacherBusy = true; c.status = 'Haftalık plan hazırlanıyor…'; renderTeacher();
+            try {
+                await initCoach();
+                const { mod, ai } = coachAI;
+                let plan = null, lastErr = null;
+                for (let i = coachModelIdx; i < COACH_MODELS.length && !plan; i++) {
+                    try {
+                        const model = mod.getGenerativeModel(ai, {
+                            model: COACH_MODELS[i],
+                            generationConfig: { maxOutputTokens: 6000, responseMimeType: 'application/json', thinkingConfig: /^gemini-3/.test(COACH_MODELS[i]) ? { thinkingLevel: 'LOW' } : { thinkingBudget: 0 } },
+                            systemInstruction: TEACHER_SYSTEM
+                        });
+                        const res = await Promise.race([model.generateContent(teacherPrompt(c)), new Promise((_, rej) => setTimeout(() => rej(new Error('COACH_TIMEOUT')), 60000))]);
+                        const raw = res.response.text().replace(/^```(json)?/i, '').replace(/```\s*$/, '').trim();
+                        const j = JSON.parse(raw);
+                        if (!Array.isArray(j.days) || j.days.length < 7) throw new Error('Plan eksik geldi');
+                        plan = j;
+                    } catch (e) { lastErr = e; console.warn('Öğretmen modeli başarısız', COACH_MODELS[i], e); }
+                }
+                if (!plan) throw lastErr || new Error('Plan oluşturulamadı');
+                // Önceki haftadan kalan, bugünden eski ve yapılmamış dersleri kaldır
+                teacherClearOld(c, true);
+                c.week = {
+                    start: getTodayStr(), theme: String(plan.theme || '').slice(0, 80), goal: String(plan.goal || '').slice(0, 160),
+                    days: plan.days.slice(0, 7).map(d => ({
+                        focus: String(d.focus || '').slice(0, 80), note: String(d.note || '').slice(0, 240),
+                        tasks: (d.tasks || []).slice(0, 6).map(t => ({ skill: normSkill(t.skill), title: String(t.title || 'Ders').slice(0, 60), detail: String(t.detail || '').slice(0, 280), minutes: Math.max(5, Math.min(60, Math.round(+t.minutes || 15))) }))
+                    }))
+                };
+                c.insertedOn = null;
+                teacherInsertToday(c);
+                triggerAlert(`📚 ${c.name}: yeni hafta hazır — "${c.week.theme}"`);
+                playSynthSound('success');
+                await securePersistVault();
+            } catch (e) {
+                console.warn('Öğretmen hatası', e);
+                triggerAlert('📚 ' + coachErrorText(e), 'error');
+            }
+            delete c.status; teacherBusy = false;
+            updateDashboardUI(); renderTeacher();
+        }
+
+        // Bugünden eski öğretmen görevlerini (yapılmamış) listeden kaldırır; cezası zaten kesilmiştir.
+        function teacherClearOld(c, includeToday = false) {
+            const today = getTodayStr();
+            const keep = [];
+            for (const d of localState.directives || []) {
+                if (d.teacher && d.teacher.course === c.id && (d.due < today || (includeToday && d.due === today))) teacherLogResult(d, false);
+                else keep.push(d);
+            }
+            localState.directives = keep;
+        }
+
+        function teacherInsertToday(c) {
+            const today = getTodayStr(), i = teacherDayIdx(c, today);
+            if (c.insertedOn === today || i < 0 || i > 6) return false;
+            teacherClearOld(c);
+            const day = c.week.days[i];
+            if (!localState.directives) localState.directives = [];
+            day.tasks.forEach((t, k) => {
+                const text = `${c.flag || '📚'} ${TEACHER_SKILLS[t.skill].split(' ')[1]}: ${t.title} (${t.minutes} dk)`;
+                localState.directives.push({ id: Date.now() * 10 + k, text, cat: 'LRN', subcat: null, xp: teacherXp(t.minutes), due: today, lastCompletedDate: null,
+                    skillId: guessSkill(`${c.lang} ${t.title}`, 'LRN') || null, teacher: { course: c.id, day: today, skill: t.skill, title: t.title } });
+            });
+            c.insertedOn = today;
+            return true;
+        }
+
+        // Site her açıldığında: bugünün derslerini ekle; hafta bittiyse (günde 1 deneme) yeni haftayı otomatik hazırla
+        async function teacherDaily() {
+            if (!currentUser) return;
+            const st = teacherState(), today = getTodayStr();
+            let changed = false;
+            for (const c of st.courses) {
+                const i = teacherDayIdx(c, today);
+                if (i >= 0 && i <= 6) changed = teacherInsertToday(c) || changed;
+                else if (c.autoTried !== today) { c.autoTried = today; changed = true; teacherGenerateWeek(c.id); }
+            }
+            if (changed) { await securePersistVault(); updateDashboardUI(); }
+            renderTeacher();
+        }
+
+        function renderTeacher() {
+            const box = document.getElementById('teacher-body'); if (!box) return;
+            const st = teacherState(), today = getTodayStr();
+            box.innerHTML = st.courses.map(c => {
+                const i = teacherDayIdx(c, today), day = c.week && i >= 0 && i <= 6 ? c.week.days[i] : null;
+                const open = new Set((localState.directives || []).filter(d => d.teacher?.course === c.id && d.due === today).map(d => d.teacher.title));
+                const doneToday = new Set((c.log || []).filter(l => l.date === today && l.done).map(l => l.title));
+                const tasks = day ? day.tasks.map(t => {
+                    const done = doneToday.has(t.title) && !open.has(t.title);
+                    return `<div class="flex gap-2 ${done ? 'opacity-50' : ''}">
+                        <div class="text-base leading-5">${done ? '✅' : '⬜'}</div>
+                        <div class="min-w-0"><div class="text-xs font-bold ${done ? 'line-through text-gray-500' : 'text-white'}">${esc(TEACHER_SKILLS[t.skill])} · ${esc(t.title)} <span class="text-gray-500 font-normal">${t.minutes} dk · +${teacherXp(t.minutes)} XP</span></div>
+                        <div class="text-[11px] text-gray-400 leading-snug">${esc(t.detail)}</div></div></div>`;
+                }).join('') : '';
+                const weekDots = c.week ? c.week.days.map((_, k) => `<span class="inline-block w-2 h-2 rounded-full ${k < i ? 'bg-cyan-400/60' : k === i ? 'bg-cyan-300 ring-2 ring-cyan-300/30' : 'bg-white/10'}"></span>`).join(' ') : '';
+                return `<div class="space-y-2">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0"><div class="text-sm font-bold text-white">${esc(c.flag || '📚')} ${esc(c.name)} <span class="text-[10px] text-gray-400 font-normal">→ hedef ${esc(c.goal)}</span></div>
+                        <div class="text-[10px] text-gray-400">${esc(c.levels)} · günde ${c.minutes} dk</div></div>
+                        <button onclick="window.teacherEditCourse('${c.id}')" class="shrink-0 text-[10px] text-gray-400 underline">düzenle</button>
+                    </div>
+                    ${c.status ? `<div class="text-xs text-cyan-300 animate-pulse">${esc(c.status)}</div>` : ''}
+                    ${c.week ? `<div class="text-[11px] text-cyan-200"><b>Bu hafta:</b> ${esc(c.week.theme)} <span class="ml-1">${weekDots}</span></div>
+                        ${c.week.goal ? `<div class="text-[11px] text-gray-400">🎯 ${esc(c.week.goal)}</div>` : ''}` : ''}
+                    ${day ? `<div class="border border-cyan-400/15 bg-cyan-400/5 rounded p-3 space-y-2">
+                        <div class="text-[11px] text-cyan-300 font-bold uppercase tracking-wider">Bugün (${i + 1}. gün): ${esc(day.focus)}</div>
+                        ${day.note ? `<div class="text-[11px] text-gray-300 italic">“${esc(day.note)}”</div>` : ''}
+                        ${tasks}
+                        <div class="text-[10px] text-gray-500">Dersler bugünün görevlerine eklendi; bitirince Görevler'den işaretle.</div></div>`
+                    : !c.status ? `<button onclick="window.teacherNewWeek('${c.id}')" class="w-full py-2 bg-cyan-300 text-black font-extrabold text-xs rounded">Bu haftanın planını hazırla</button>` : ''}
+                    ${day && !c.status ? `<button onclick="window.teacherNewWeek('${c.id}', true)" class="text-[10px] text-gray-500 underline">Haftayı baştan planla</button>` : ''}
+                </div>`;
+            }).join('<div class="border-t border-white/5"></div>');
+        }
+
+        window.teacherNewWeek = (id, again) => {
+            if (again && !confirm('Bu hafta silinip yeni plan hazırlansın mı? Bugünün yapılmamış dersleri kaldırılır.')) return;
+            teacherGenerateWeek(id);
+        };
+        window.teacherEditCourse = async (id) => {
+            const c = teacherState().courses.find(x => x.id === id); if (!c) return;
+            const levels = prompt('Seviyen (ör. Genel A2, Dinleme A2, Okuma A1):', c.levels); if (levels === null) return;
+            const goal = prompt('Hedef seviye:', c.goal); if (goal === null) return;
+            const minutes = prompt('Günde kaç dakika?', String(c.minutes)); if (minutes === null) return;
+            const style = prompt('Nasıl çalışmak istersin? (öğretmene not)', c.style || ''); if (style === null) return;
+            Object.assign(c, { levels: levels.trim() || c.levels, goal: goal.trim() || c.goal, minutes: Math.max(10, Math.min(300, Math.round(+minutes) || c.minutes)), style: style.trim() });
+            await securePersistVault(); renderTeacher();
+            triggerAlert('Kaydedildi. Yeni ayarlar bir sonraki haftanın planında kullanılır (istersen "Haftayı baştan planla").');
+        };
+        window.teacherAddCourse = async () => {
+            const name = prompt('Kurs adı (ör. Rusça, HubSpot Sosyal Medya):'); if (!name || !name.trim()) return;
+            const levels = prompt('Şu anki seviyen / nerede olduğun:', ''); if (levels === null) return;
+            const goal = prompt('Hedefin:', ''); if (goal === null) return;
+            const minutes = prompt('Günde kaç dakika?', '45'); if (minutes === null) return;
+            const flag = /rus/i.test(name) ? '🇷🇺' : /ingiliz|english/i.test(name) ? '🇬🇧' : '📚';
+            teacherState().courses.push({ id: 'c' + Date.now(), flag, name: name.trim(), lang: name.trim(), levels: levels.trim() || 'başlangıç', goal: goal.trim() || 'ilerlemek', minutes: Math.max(10, Math.min(300, Math.round(+minutes) || 45)), style: '', week: null, log: [], insertedOn: null, autoTried: null });
+            await securePersistVault(); renderTeacher();
+        };
+        document.getElementById('nav-coach')?.addEventListener('click', () => setTimeout(renderTeacher, 0));
+        // Uygulama ertesi gün arka plandan açılınca da yeni günün derslerini ekle
+        document.addEventListener('visibilitychange', () => { if (!document.hidden && currentUser && cloudReadOk) teacherDaily().catch(e => console.warn(e)); });
+        // ================== /ÖĞRETMEN ==================
+
         // ================== GÜNLÜK ==================
         // Her gün ayrı belge: artifacts/personaxp-ae8ff/users/{uid}/journal/{YYYY-MM-DD}. Ana veriye ve Koç'a karışmaz.
         const JR_MAX_PHOTOS = 4, JR_MAX_BYTES = 900000;
@@ -4716,6 +4925,8 @@ Kurallar:
                 document.getElementById('user-email-display').innerText = user.email;
                 if (user.photoURL) document.getElementById('user-avatar').src = user.photoURL;
                 await syncCloudVault(user);
+                // Öğretmen: bugünün derslerini ekle (bulut verisi okunduysa; yoksa eski veriyle yazmasın)
+                try { if (cloudReadOk) await teacherDaily(); } catch (e) { console.warn('Öğretmen günlük adımı', e); }
             } else {
                 currentUser = null;
                 cloudReadOk = false;
