@@ -751,6 +751,9 @@
                     <a id="claude-coach-link" href="https://claude.ai/artifact/A4Lkv4QesvESQVmrSsxU6g" target="_blank" rel="noopener" onclick="window.copyClaudeContext()" class="flex items-center justify-between gap-3 rounded border border-orange-300/30 bg-orange-300/10 px-3 py-2.5 text-xs text-orange-100 hover:bg-orange-300/20">
                         <span><b class="text-orange-200">✳️ Claude Koç'u aç</b><br><span class="text-[10px] text-gray-400">Verilerin kopyalanır; açılan sayfada "Verileri güncelle" → yapıştır.</span></span><span class="text-lg">›</span>
                     </a>
+                    <button type="button" onclick="window.importClaudeTasks()" class="w-full flex items-center justify-between gap-3 rounded border border-orange-300/20 px-3 py-2.5 text-xs text-orange-100 hover:bg-orange-300/10 text-left">
+                        <span><b class="text-orange-200">📥 Claude'dan görev al</b><br><span class="text-[10px] text-gray-400">Claude Koç'ta "PersonaXP'ye aktar"a bastıktan sonra buraya dokun.</span></span><span class="text-lg">›</span>
+                    </button>
                     <div id="coach-messages" class="space-y-2 overflow-y-auto pr-1" style="height:min(55vh,460px)"></div>
                     <div class="flex flex-wrap gap-1.5">
                         <button onclick="window.coachQuick('combo')" class="text-[10px] border border-[#00ff9f]/30 text-[#00ff9f] px-2 py-1 rounded hover:bg-[#00ff9f]/10">🔗 İlgi alanlarımı birleştir</button>
@@ -4107,6 +4110,37 @@ Kurallar:
             }
             return lines.join('\n');
         }
+        // Claude Koç'tan gelen görevleri (panodaki PERSONAXP-GOREV metni) görevlere/rutinlere ekler
+        window.importClaudeTasks = async () => {
+            let t = '';
+            try { t = await navigator.clipboard.readText(); } catch (e) {}
+            if (!/^PERSONAXP-GOREV/.test((t || '').trim())) t = prompt("Claude Koç'tan kopyalanan görev metnini yapıştır:", '') || '';
+            t = t.trim();
+            if (!/^PERSONAXP-GOREV/.test(t)) { if (t) triggerAlert('Bu metin Claude Koç görevi gibi görünmüyor.', 'error'); return; }
+            let list;
+            try { list = JSON.parse(t.slice(t.indexOf('\n') + 1)); } catch (e) { triggerAlert('Görev metni okunamadı.', 'error'); return; }
+            const today = getTodayStr(), CATS = ['LRN', 'HLT', 'MNT', 'FIN', 'PRO', 'SOC'];
+            const items = (Array.isArray(list) ? list : []).slice(0, 15).map(g => ({
+                text: String(g?.text || '').trim().slice(0, 140), xp: Math.max(5, Math.min(100, Math.round(+g?.xp || 15))),
+                cat: CATS.includes(g?.cat) ? g.cat : 'LRN', routine: !!g?.routine,
+                due: /^\d{4}-\d{2}-\d{2}$/.test(g?.due || '') && g.due >= today ? g.due : today
+            })).filter(g => g.text);
+            if (!items.length) { triggerAlert('Eklenecek görev bulunamadı.', 'error'); return; }
+            const have = new Set([...(localState.directives || []), ...(localState.routines || [])].map(d => d.text));
+            const fresh = items.filter(g => !have.has(g.text));
+            if (!fresh.length) { triggerAlert('Bu görevler zaten listende.'); return; }
+            if (!confirm(`Claude Koç'tan ${fresh.length} görev eklensin mi?\n\n` + fresh.map(g => `• ${g.text} (+${g.xp} XP${g.routine ? ', rutin' : ''})`).join('\n'))) return;
+            fresh.forEach((g, k) => {
+                const item = { id: Date.now() * 10 + k, text: g.text, cat: g.cat, subcat: null, xp: g.xp, lastCompletedDate: null, skillId: guessSkill(g.text, g.cat) || null, fromClaude: true };
+                if (g.routine) { (localState.routines = localState.routines || []).push(item); }
+                else { item.due = g.due; (localState.directives = localState.directives || []).push(item); }
+            });
+            writeLog(`[CLAUDE KOÇ] ${fresh.length} görev eklendi.`, "BİLGİ");
+            playSynthSound('success');
+            triggerAlert(`✳️ ${fresh.length} görev eklendi.`);
+            await securePersistVault(); updateDashboardUI();
+        };
+
         window.copyClaudeContext = () => {
             const t = buildClaudeContext();
             try { navigator.clipboard.writeText(t).then(() => triggerAlert("✳️ Verilerin kopyalandı. Claude Koç'ta \"Verileri güncelle\" → yapıştır."), () => prompt('Bu metni kopyala:', t)); }
