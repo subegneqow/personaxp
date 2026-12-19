@@ -2596,6 +2596,8 @@
                 const snap = await getDoc(cloudDocRef(user.uid));
                 if (snap.exists() && snap.data()) {
                     const cloudData = snap.data();
+                    // Widget kimliği bulutta varsa her cihaz onu kullansın; yoksa ikinci cihaz yeni kimlik üretip widget'ı koparıyordu
+                    if (cloudData.widgetId && localState.widgetId !== cloudData.widgetId) localState.widgetId = cloudData.widgetId;
                     const cloudTime = cloudData.lastModified || 0;
                     const localTime = localState.lastModified || 0;
                     let useCloud = cloudTime > localTime;
@@ -4122,22 +4124,33 @@ Kurallar:
             const today = getTodayStr(), CATS = ['LRN', 'HLT', 'MNT', 'FIN', 'PRO', 'SOC'];
             const items = (Array.isArray(list) ? list : []).slice(0, 15).map(g => ({
                 text: String(g?.text || '').trim().slice(0, 140), xp: Math.max(5, Math.min(100, Math.round(+g?.xp || 15))),
-                cat: CATS.includes(g?.cat) ? g.cat : 'LRN', routine: !!g?.routine,
+                cat: CATS.includes(g?.cat) ? g.cat : 'LRN', routine: !!g?.routine, done: !!g?.done,
                 due: /^\d{4}-\d{2}-\d{2}$/.test(g?.due || '') && g.due >= today ? g.due : today
             })).filter(g => g.text);
             if (!items.length) { triggerAlert('Eklenecek görev bulunamadı.', 'error'); return; }
             const have = new Set([...(localState.directives || []), ...(localState.routines || [])].map(d => d.text));
-            const fresh = items.filter(g => !have.has(g.text));
-            if (!fresh.length) { triggerAlert('Bu görevler zaten listende.'); return; }
-            if (!confirm(`Claude Koç'tan ${fresh.length} görev eklensin mi?\n\n` + fresh.map(g => `• ${g.text} (+${g.xp} XP${g.routine ? ', rutin' : ''})`).join('\n'))) return;
-            fresh.forEach((g, k) => {
+            const doneToday = new Set((localState.actionLogs || []).filter(l => l.dateStr === today).map(l => String(l.name || l.text || '').replace(/^\[[^\]]+\]\s*/, '')));
+            const fresh = items.filter(g => g.done ? !doneToday.has(g.text) : !have.has(g.text));
+            if (!fresh.length) { triggerAlert('Bunlar zaten listende ya da bugün işlenmiş.'); return; }
+            const doneItems = fresh.filter(g => g.done), todo = fresh.filter(g => !g.done);
+            const msg = (doneItems.length ? `✅ Yapılmış, XP hemen verilecek (${doneItems.length}):\n` + doneItems.map(g => `• ${g.text} (+${g.xp} XP)`).join('\n') + '\n\n' : '')
+                + (todo.length ? `📋 Görev olarak eklenecek (${todo.length}):\n` + todo.map(g => `• ${g.text} (+${g.xp} XP${g.routine ? ', rutin' : ''})`).join('\n') : '');
+            if (!confirm(`Claude'dan gelenler onaylansın mı?\n\n` + msg)) return;
+            doneItems.forEach(g => {
+                const skillId = guessSkill(g.text, g.cat) || null;
+                localState.xp = (localState.xp || 0) + g.xp;
+                increaseStat(g.cat, 10);
+                recordActionLog(`[CLAUDE] ${g.text}`, g.xp, g.cat, skillId);
+            });
+            if (doneItems.length) recordStreakAction();
+            todo.forEach((g, k) => {
                 const item = { id: Date.now() * 10 + k, text: g.text, cat: g.cat, subcat: null, xp: g.xp, lastCompletedDate: null, skillId: guessSkill(g.text, g.cat) || null, fromClaude: true };
                 if (g.routine) { (localState.routines = localState.routines || []).push(item); }
                 else { item.due = g.due; (localState.directives = localState.directives || []).push(item); }
             });
-            writeLog(`[CLAUDE KOÇ] ${fresh.length} görev eklendi.`, "BİLGİ");
+            writeLog(`[CLAUDE KOÇ] ${doneItems.length} yapılmış iş işlendi, ${todo.length} görev eklendi.`, "BİLGİ");
             playSynthSound('success');
-            triggerAlert(`✳️ ${fresh.length} görev eklendi.`);
+            triggerAlert(`✳️ ${doneItems.length ? `+${doneItems.reduce((a, g) => a + g.xp, 0)} XP işlendi` : ''}${doneItems.length && todo.length ? ', ' : ''}${todo.length ? `${todo.length} görev eklendi` : ''}.`);
             await securePersistVault(); updateDashboardUI();
         };
 
