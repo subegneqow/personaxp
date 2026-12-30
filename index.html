@@ -752,6 +752,7 @@
                         <button onclick="window.teacherAddCourse()" class="text-[10px] border border-cyan-400/30 text-cyan-300 px-2 py-1 rounded hover:bg-cyan-400/10">+ Kurs</button>
                     </div>
                     <div id="teacher-body" class="space-y-4"></div>
+                    <button onclick="window.teacherToggleAuto()" id="teacher-auto-btn" class="text-[11px] text-gray-400 underline">Dersleri her gün kendiliğinden göreve ekle: kapalı</button>
                 </div>
                 <div class="bg-[#07110e] border border-[#00ff9f]/20 rounded p-4 space-y-3">
                     <div class="flex justify-between items-center border-b border-[#00ff9f]/10 pb-3">
@@ -4401,14 +4402,31 @@ Bugünün tarihi: ${getTodayStr()} (1. gün bugün).`;
             return true;
         }
 
+        window.teacherAddToday = async (id) => {
+            const c = teacherState().courses.find(x => x.id === id); if (!c) return;
+            if (teacherInsertToday(c)) { triggerAlert(`${esc(c.flag || '📚')} Bugünkü dersler görevlerine eklendi.`); await securePersistVault(); updateDashboardUI(); }
+            renderTeacher();
+        };
+        window.teacherToggleAuto = async () => {
+            const st = teacherState(); st.autoTasks = !st.autoTasks;
+            triggerAlert(st.autoTasks ? 'Dersler her gün kendiliğinden görevlere eklenecek.' : 'Dersler artık kendiliğinden eklenmeyecek.');
+            await securePersistVault(); renderTeacher();
+        };
         // Site her açıldığında: bugünün derslerini ekle; hafta bittiyse (günde 1 deneme) yeni haftayı otomatik hazırla
         async function teacherDaily() {
             if (!currentUser) return;
             const st = teacherState(), today = getTodayStr();
             let changed = false;
+            // Alp'in isteği: dersler artık kendiliğinden göreve eklenmez (Öğretmen kartından elle eklenir).
+            // Bir kerelik: kendiliğinden eklenmiş, henüz yapılmamış ders görevlerini cezasız kaldır.
+            if (!st.autoOffApplied) {
+                st.autoTasks = false; st.autoOffApplied = today;
+                localState.directives = (localState.directives || []).filter(d => !d.teacher);
+                changed = true;
+            }
             for (const c of st.courses) {
                 const i = teacherDayIdx(c, today);
-                if (i >= 0 && i <= 6) changed = teacherInsertToday(c) || changed;
+                if (i >= 0 && i <= 6) { if (st.autoTasks) changed = teacherInsertToday(c) || changed; }
                 else if (c.autoTried !== today) { c.autoTried = today; changed = true; teacherGenerateWeek(c.id); }
             }
             if (changed) { await securePersistVault(); updateDashboardUI(); }
@@ -4418,6 +4436,7 @@ Bugünün tarihi: ${getTodayStr()} (1. gün bugün).`;
         function renderTeacher() {
             const box = document.getElementById('teacher-body'); if (!box) return;
             const st = teacherState(), today = getTodayStr();
+            const ab = document.getElementById('teacher-auto-btn'); if (ab) ab.textContent = `Dersleri her gün kendiliğinden göreve ekle: ${st.autoTasks ? 'açık' : 'kapalı'}`;
             box.innerHTML = st.courses.map(c => {
                 const i = teacherDayIdx(c, today), day = c.week && i >= 0 && i <= 6 ? c.week.days[i] : null;
                 const open = new Set((localState.directives || []).filter(d => d.teacher?.course === c.id && d.due === today).map(d => d.teacher.title));
@@ -4439,6 +4458,7 @@ Bugünün tarihi: ${getTodayStr()} (1. gün bugün).`;
                     ${c.status ? `<div class="text-xs text-cyan-300 animate-pulse">${esc(c.status)}</div>` : ''}
                     ${c.week ? `<div class="text-[11px] text-cyan-200"><b>Bu hafta:</b> ${esc(c.week.theme)} <span class="ml-1">${weekDots}</span></div>
                         ${c.week.goal ? `<div class="text-[11px] text-gray-400">🎯 ${esc(c.week.goal)}</div>` : ''}` : ''}
+                    ${day && !open.size && c.insertedOn !== today ? `<button onclick="window.teacherAddToday('${c.id}')" class="w-full text-[12px] font-bold text-cyan-300 border border-cyan-400/30 rounded-full py-1.5">＋ Bugünkü dersleri görevlere ekle</button>` : ''}
                     ${day ? `<div class="border border-cyan-400/15 bg-cyan-400/5 rounded p-3 space-y-2">
                         <div class="text-[11px] text-cyan-300 font-bold uppercase tracking-wider">Bugün (${i + 1}. gün): ${esc(day.focus)}</div>
                         ${day.note ? `<div class="text-[11px] text-gray-300 italic">“${esc(day.note)}”</div>` : ''}
