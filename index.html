@@ -12,7 +12,7 @@
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
     <link rel="icon" type="image/png" href="icon-192.png">
     <title>PersonaXP</title>
-    <link rel="stylesheet" href="tw.css?v=ae9fe515">
+    <link rel="stylesheet" href="tw.css?v=dfec44ad">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;700;800&display=swap" rel="stylesheet">
     <style>
         body { 
@@ -105,6 +105,7 @@
             body[data-tab="home"] #deadline-card { order: 2; }
             body[data-tab="home"] #streak-card { order: 3; }
             body[data-tab="home"] #low-battery-panel { order: 4; }
+            body[data-tab="home"] #habits-card { order: 4; }
             body[data-tab="home"] #routines-card { order: 5; }
             body[data-tab="home"] #tasks-card { order: 6; }
         }
@@ -491,6 +492,18 @@
                     <div id="activity-heatmap-grid" class="grid grid-cols-10 gap-1.5 p-1.5 bg-[#050a08] rounded border border-[#00ff9f]/10"></div>
                 </div>
                 <button onclick="document.getElementById('toggle-low-battery-btn').click(); document.getElementById('low-battery-panel').scrollIntoView({behavior:'smooth', block:'center'})" class="w-full text-left text-[12px] text-amber-300/90 border border-amber-500/20 rounded-lg px-3 py-2">🪫 Zor bir gün mü? 1 dakikalık mini görevle seriyi koru ›</button>
+            </div>
+
+            <div id="habits-card" class="bg-[#07110e] border border-[#00ff9f]/20 rounded p-5 space-y-3">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h3 class="text-sm font-bold">🛡️ Uzak durduklarım</h3>
+                        <div class="text-[11px] text-gray-400">Kötü alışkanlıktan ne kadar süredir uzaksın</div>
+                    </div>
+                    <button id="habit-add-btn" class="px-3 py-1.5 rounded-full text-[12px] font-bold bg-white/5 text-[#00ff9f]">＋ Ekle</button>
+                </div>
+                <div id="habit-list" class="space-y-2.5"></div>
+                <div class="text-[10px] text-gray-600">🔒 Koç'a (yapay zekâya) gönderilmez. Kilometre taşlarında XP kazanırsın; kayma olursa ceza yok, sayaç sıfırdan başlar ve rekorun kalır.</div>
             </div>
 
             <div id="radar-card" class="bg-[#07110e] border border-[#00ff9f]/20 rounded p-5 flex flex-col items-center relative min-h-[300px] justify-center">
@@ -2744,6 +2757,7 @@
             renderRoutines();
             renderHistoryLogs();
             renderXpChart();
+            renderHabits();
             renderCalendar();
             drawRadar();
             renderActivityHeatmap();
@@ -3372,6 +3386,107 @@
         }
         document.getElementById('xpc-tabs').addEventListener('click', e => { const b = e.target.closest('[data-xpc]'); if (b) { xpcMode = b.dataset.xpc; renderXpChart(); } });
         window.addEventListener('resize', () => renderXpChart());
+
+        // ================== UZAK DURDUKLARIM (kötü alışkanlık sayacı) ==================
+        // habits: [{ id, name, icon, since (ms: son başlangıç), created, best (ms), relapses: [{ at, lasted }], milestones: [gün] }]
+        var HABIT_STEPS = [1, 3, 7, 14, 30, 60, 90, 180, 365];
+        var HABIT_XP = { 1: 10, 3: 20, 7: 50, 14: 80, 30: 150, 60: 250, 90: 400, 180: 700, 365: 1500 };
+        function habits() { return (localState.habits ||= []); }
+        function fmtSpan(ms) {
+            const m = Math.floor(ms / 60000), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
+            return d ? `${d} gün ${h} sa` : h ? `${h} sa ${mm} dk` : `${mm} dk`;
+        }
+        function checkHabitMilestones() {
+            let changed = false;
+            for (const hb of habits()) {
+                const days = (Date.now() - hb.since) / 864e5;
+                hb.milestones ||= [];
+                for (const st of HABIT_STEPS) {
+                    if (days >= st && !hb.milestones.includes(st)) {
+                        hb.milestones.push(st); changed = true;
+                        const xp = HABIT_XP[st];
+                        localState.xp = (localState.xp || 0) + xp;
+                        // günlüğe alışkanlığın adı yazılmaz (Koç geçmişi görür)
+                        recordActionLog(`🛡️ Uzak durma hedefi: ${st} gün`, xp, 'MNT', tree()?.nodes?.disiplin ? 'disiplin' : null);
+                        setTimeout(() => { triggerAlert(`🛡️ ${esc(hb.icon)} ${esc(hb.name)}: ${st} gündür uzaksın! +${xp} XP`); try { celebrate('🛡️'); playSynthSound('success'); } catch (e) {} }, 800);
+                    }
+                }
+            }
+            return changed;
+        }
+        function renderHabits() {
+            const box = document.getElementById('habit-list'); if (!box || !HABIT_STEPS) return; // sayfa yüklenirken henüz tanımlı değilse bekle
+            const list = habits();
+            if (!list.length) { box.innerHTML = '<div class="text-[12px] text-gray-500 py-2">Henüz bir şey eklemedin. Bırakmak istediğin bir alışkanlığı ekle; sayaç o andan itibaren işlesin.</div>'; return; }
+            box.innerHTML = list.map(hb => {
+                const ms = Date.now() - hb.since, days = ms / 864e5;
+                const next = HABIT_STEPS.find(st => st > days) || null, prev = [...HABIT_STEPS].reverse().find(st => st <= days) || 0;
+                const pct = next ? Math.round((days - prev) / (next - prev) * 100) : 100;
+                const best = Math.max(hb.best || 0, ms), isBest = ms >= (hb.best || 0) && (hb.relapses || []).length > 0;
+                const rel = hb.relapses || [];
+                const avg = rel.length ? rel.reduce((a, r) => a + r.lasted, 0) / rel.length : 0;
+                const open = habitOpen === hb.id;
+                return `<div class="rounded-xl border border-white/5 p-3">
+                    <div class="flex items-center gap-3">
+                        <div class="text-2xl">${esc(hb.icon || '🛡️')}</div>
+                        <div class="flex-1 min-w-0">
+                            <div class="text-[13px] text-gray-300 truncate">${esc(hb.name)}</div>
+                            <div class="text-[20px] font-extrabold text-white leading-tight whitespace-nowrap">${fmtSpan(ms)}</div>
+                        </div>
+                        <button data-hb="toggle" data-id="${hb.id}" class="w-8 h-8 rounded-full text-gray-400" aria-label="Ayrıntı">${open ? '▴' : '▾'}</button>
+                    </div>
+                    <div class="mt-2 h-1.5 rounded-full bg-white/5 overflow-hidden"><div class="h-full rounded-full bg-[#34d399]" style="width:${pct}%"></div></div>
+                    <div class="mt-1 flex justify-between text-[11px] text-gray-400">
+                        <span>${next ? `Sonraki hedef: <b class="text-gray-200">${next} gün</b> (+${HABIT_XP[next]} XP)` : '🏆 Bütün hedefleri geçtin'}</span>
+                        <span>${isBest ? '🔥 Rekor!' : `Rekor: ${fmtSpan(best)}`}</span>
+                    </div>
+                    ${open ? `<div class="mt-3 pt-3 border-t border-white/5 space-y-2 text-[12px]">
+                        <div class="grid grid-cols-3 gap-2 text-center">
+                            <div class="rounded-lg bg-white/5 py-2"><div class="font-bold text-white">${fmtSpan(best)}</div><div class="text-[10px] text-gray-400">En uzun</div></div>
+                            <div class="rounded-lg bg-white/5 py-2"><div class="font-bold text-white">${rel.length}</div><div class="text-[10px] text-gray-400">Kayma</div></div>
+                            <div class="rounded-lg bg-white/5 py-2"><div class="font-bold text-white">${avg ? fmtSpan(avg) : '—'}</div><div class="text-[10px] text-gray-400">Ortalama seri</div></div>
+                        </div>
+                        <div class="text-[11px] text-gray-400">Başlangıç: ${new Date(hb.since).toLocaleString('tr-TR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</div>
+                        ${rel.length ? `<div class="text-[11px] text-gray-400">Son kaymalar:</div>` + rel.slice(-5).reverse().map(r => `<div class="flex justify-between text-[11px]"><span class="text-gray-300">${new Date(r.at).toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span><span class="text-gray-500">${fmtSpan(r.lasted)} dayanmıştın</span></div>`).join('') : ''}
+                        <div class="flex gap-2 pt-1">
+                            <button data-hb="relapse" data-id="${hb.id}" class="flex-1 py-2 rounded-full bg-red-500/15 text-red-300 font-bold">Kaydım, sıfırla</button>
+                            <button data-hb="delete" data-id="${hb.id}" class="px-3 py-2 rounded-full bg-white/5 text-gray-400">Sil</button>
+                        </div>
+                    </div>` : ''}
+                </div>`;
+            }).join('');
+        }
+        var habitOpen = null;
+        document.getElementById('habit-add-btn').onclick = async () => {
+            const name = (prompt('Neden uzak durmak istiyorsun? (örn: Sigara, Gece telefonda gezinmek)') || '').trim(); if (!name) return;
+            const icon = (prompt('Simgesi (bir emoji):', '🛡️') || '🛡️').trim().slice(0, 4);
+            const ago = prompt('Ne zamandan beri uzaksın? Şimdi başlıyorsan boş bırak; yoksa kaç gün önce bıraktığını yaz (örn: 3).', '');
+            const days = Math.max(0, Number(String(ago || '0').replace(',', '.')) || 0);
+            const since = Date.now() - days * 864e5;
+            // geçmişte kalan kilometre taşları sayılır ama geçmiş için XP verilmez
+            habits().push({ id: 'h' + Date.now().toString(36), name, icon, since, created: Date.now(), best: 0, relapses: [], milestones: HABIT_STEPS.filter(st => st <= days) });
+            playSynthSound('click'); renderHabits(); await securePersistVault();
+        };
+        document.getElementById('habit-list').addEventListener('click', async (e) => {
+            const b = e.target.closest('[data-hb]'); if (!b) return;
+            const hb = habits().find(x => x.id === b.dataset.id); if (!hb) return;
+            if (b.dataset.hb === 'toggle') { habitOpen = habitOpen === hb.id ? null : hb.id; renderHabits(); return; }
+            if (b.dataset.hb === 'relapse') {
+                if (!confirm(`${hb.name}: sayaç sıfırlansın mı? Rekorun ve geçmişin saklanır. Kendine kızma, yeniden başlamak da güç ister.`)) return;
+                const lasted = Date.now() - hb.since;
+                hb.best = Math.max(hb.best || 0, lasted);
+                (hb.relapses ||= []).push({ at: Date.now(), lasted });
+                hb.since = Date.now(); hb.milestones = [];
+                triggerAlert(`${esc(hb.icon)} Sayaç sıfırlandı. ${fmtSpan(lasted)} dayanmıştın, şimdi bunu geçmeye çalış.`);
+            } else if (b.dataset.hb === 'delete') {
+                if (!confirm(`"${hb.name}" tamamen silinsin mi? Geçmişi de silinir.`)) return;
+                localState.habits = habits().filter(x => x.id !== hb.id);
+            }
+            playSynthSound('click'); renderHabits(); await securePersistVault();
+        });
+        // sayaç her dakika güncellenir; kilometre taşına gelince XP verir
+        setTimeout(async () => { renderHabits(); if (checkHabitMilestones()) { updateDashboardUI(); await securePersistVault(); } }, 2500);
+        setInterval(async () => { if (checkHabitMilestones()) { updateDashboardUI(); await securePersistVault(); } else renderHabits(); }, 60000);
 
         function renderHistoryLogs() {
             const list = document.getElementById('history-logs-container');
