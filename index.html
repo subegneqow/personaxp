@@ -12,7 +12,7 @@
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
     <link rel="icon" type="image/png" href="icon-192.png">
     <title>PersonaXP</title>
-    <link rel="stylesheet" href="tw.css?v=dfec44ad">
+    <link rel="stylesheet" href="tw.css?v=e6a2cfcd">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;700;800&display=swap" rel="stylesheet">
     <style>
         body { 
@@ -70,8 +70,8 @@
         .text-\[10px\] { font-size: 11px !important; }
         /* Masaüstü: takvim, ağaç ve koç tam genişlik */
         @media (min-width: 768px) {
-            body[data-tab="calendar"] #left-col, body[data-tab="tree"] #left-col, body[data-tab="coach"] #left-col, body[data-tab="journal"] #left-col { display: none; }
-            body[data-tab="calendar"] #right-col, body[data-tab="tree"] #right-col, body[data-tab="coach"] #right-col, body[data-tab="journal"] #right-col { grid-column: span 12 / span 12; }
+            body[data-tab="calendar"] #left-col, body[data-tab="tree"] #left-col, body[data-tab="coach"] #left-col, body[data-tab="journal"] #left-col, body[data-tab="money"] #left-col { display: none; }
+            body[data-tab="calendar"] #right-col, body[data-tab="tree"] #right-col, body[data-tab="coach"] #right-col, body[data-tab="journal"] #right-col, body[data-tab="money"] #right-col { grid-column: span 12 / span 12; }
         }
         /* Telefon: altta sabit menü, her sekme kendi ekranı */
         @media (max-width: 767px) {
@@ -90,7 +90,7 @@
             /* Diğer sekmeler: sol sütun ve gelir gizli */
             body[data-tab="calendar"] #left-col, body[data-tab="tree"] #left-col, body[data-tab="coach"] #left-col,
             body[data-tab="calendar"] #income-wrap, body[data-tab="tree"] #income-wrap, body[data-tab="coach"] #income-wrap,
-            body[data-tab="journal"] #left-col, body[data-tab="journal"] #income-wrap { display: none; }
+            body[data-tab="journal"] #left-col, body[data-tab="journal"] #income-wrap, body[data-tab="money"] #left-col, body[data-tab="money"] #income-wrap { display: none; }
             body:not([data-tab="home"]) #fab-add { display: none; }
             #income-quick-row { display: none !important; } /* telefonda gelir ＋ düğmesinden eklenir */
             body[data-tab="profile"] #left-col { display: flex !important; flex-direction: column; gap: 1rem; }
@@ -101,6 +101,8 @@
             /* Bugün ekranında kart sırası: profil, seri, rutinler, görevler, enerji, kritik hedefler */
             body[data-tab="home"] main { display: flex !important; flex-direction: column; }
             body[data-tab="home"] #left-col, body[data-tab="home"] #right-col, body[data-tab="home"] #section-tasks, body[data-tab="home"] #normal-tasks-container { display: contents; }
+            body[data-tab="home"] #spark-card { order: 0; }
+            body[data-tab="home"] #income-wrap { display: none !important; } /* telefonda gelir artık Para sekmesinde */
             body[data-tab="home"] #profile-card { order: 1; }
             body[data-tab="home"] #deadline-card { order: 2; }
             body[data-tab="home"] #streak-card { order: 3; }
@@ -246,7 +248,10 @@
         </div>
         <div id="m-greet" class="md:hidden">
             <div id="m-greet-date" class="text-[13px] text-[#8a9299] font-medium"></div>
-            <div id="m-greet-text" class="text-[28px] font-extrabold text-white leading-tight" style="letter-spacing:-0.02em">Merhaba</div>
+            <div class="flex items-center justify-between gap-2">
+                <div id="m-greet-text" class="text-[28px] font-extrabold text-white leading-tight" style="letter-spacing:-0.02em">Merhaba</div>
+                <button onclick="goMobileTab('calendar')" class="shrink-0 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-[12px] font-semibold text-gray-200">🗓️ Takvim</button>
+            </div>
         </div>
         <div class="flex items-center space-x-2">
             <button id="checkin-btn" style="display:none" class="text-xs border border-amber-500/50 bg-amber-950/30 px-3 py-1.5 hover:bg-amber-900/50 text-amber-300 rounded font-bold transition-all flex items-center space-x-1 glow-gold cursor-pointer">
@@ -343,6 +348,12 @@
                 <button onclick="document.getElementById('auth-btn').click()" class="ps-row">👤 <span id="ps-auth-label">Hesap</span><b>›</b></button>
             </div>
             
+            <div id="spark-card" class="rounded p-5 space-y-3 relative overflow-hidden" style="background:linear-gradient(135deg,rgba(52,211,153,.16),rgba(96,165,250,.10) 55%,rgba(167,139,250,.12));border:1px solid rgba(255,255,255,.08)">
+                <div class="flex items-center justify-between"><span class="text-[11px] font-bold text-emerald-200">✨ Günün sözü</span><button id="spark-next" class="text-[11px] text-gray-400 underline">başka</button></div>
+                <div id="spark-quote" class="text-[19px] leading-snug font-bold text-white" style="letter-spacing:-0.01em"></div>
+                <div id="spark-nudges" class="space-y-1.5"></div>
+            </div>
+
             <div id="profile-card" class="bg-[#07110e] border border-[#00ff9f]/20 rounded p-5 relative overflow-hidden">
                 <div class="absolute top-0 right-0 p-2 text-[10px] text-gray-500 font-bold">Profil</div>
                 <div class="flex items-center space-x-4">
@@ -524,6 +535,7 @@
                 <button id="nav-tasks" class="flex-1 py-3 px-2 text-center text-xs font-bold uppercase tracking-wider text-[#00ff9f] border-b-2 border-[#00ff9f] transition-all duration-300 whitespace-nowrap">🎯 Görevler</button>
                 <button id="nav-history" class="flex-1 py-3 px-2 text-center text-xs font-bold uppercase tracking-wider text-gray-500 hover:text-white transition-all duration-300 whitespace-nowrap">📜 Geçmiş</button>
                 <button id="nav-calendar" class="flex-1 py-3 px-2 text-center text-xs font-bold uppercase tracking-wider text-gray-500 hover:text-white transition-all duration-300 whitespace-nowrap">🗓️ Takvim</button>
+                <button id="nav-money" class="flex-1 py-3 px-2 text-center text-xs font-bold uppercase tracking-wider text-gray-500 hover:text-white transition-all duration-300 whitespace-nowrap">💰 Para</button>
                 <button id="nav-tree" class="flex-1 py-3 px-2 text-center text-xs font-bold uppercase tracking-wider text-gray-500 hover:text-white transition-all duration-300 whitespace-nowrap">🌌 Yetenek</button>
                 <button id="nav-coach" class="flex-1 py-3 px-2 text-center text-xs font-bold uppercase tracking-wider text-gray-500 hover:text-white transition-all duration-300 whitespace-nowrap">🧭 Koç</button>
                 <button id="nav-journal" class="flex-1 py-3 px-2 text-center text-xs font-bold uppercase tracking-wider text-gray-500 hover:text-white transition-all duration-300 whitespace-nowrap">📔 Günlük</button>
@@ -784,6 +796,50 @@
                 </div>
             </div>
 
+            <div id="section-money" class="hidden space-y-4">
+                <div class="bg-[#07110e] border border-[#00ff9f]/20 rounded p-4 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <button id="mn-prev" class="w-9 h-9 rounded-full text-gray-300" aria-label="Önceki ay">◀</button>
+                        <div class="text-center"><div class="text-xs text-[#00ff9f] font-bold">💰 Para</div><div id="mn-month" class="text-base font-bold text-white"></div></div>
+                        <button id="mn-next" class="w-9 h-9 rounded-full text-gray-300" aria-label="Sonraki ay">▶</button>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2 text-center">
+                        <div class="rounded-xl bg-white/5 py-2.5"><div class="text-[11px] text-gray-400">Gelir</div><div id="mn-in" class="text-[17px] font-extrabold text-emerald-300 whitespace-nowrap"></div></div>
+                        <div class="rounded-xl bg-white/5 py-2.5"><div class="text-[11px] text-gray-400">Gider</div><div id="mn-out" class="text-[17px] font-extrabold text-red-300 whitespace-nowrap"></div></div>
+                        <div class="rounded-xl bg-white/5 py-2.5"><div class="text-[11px] text-gray-400">Kalan</div><div id="mn-net" class="text-[17px] font-extrabold whitespace-nowrap"></div></div>
+                    </div>
+                    <div id="mn-goal"></div>
+                    <div id="mn-streak" class="text-[12px] text-gray-300"></div>
+                </div>
+                <div class="bg-[#07110e] border border-[#00ff9f]/20 rounded p-4 space-y-3">
+                    <div class="flex p-0.5 rounded-full bg-white/5 text-[13px]" id="mn-type">
+                        <button data-t="out" class="flex-1 py-1.5 rounded-full">Gider</button>
+                        <button data-t="in" class="flex-1 py-1.5 rounded-full">Gelir</button>
+                    </div>
+                    <div class="flex gap-2">
+                        <input id="mn-amount" type="number" inputmode="decimal" placeholder="Tutar ₺" class="w-28 bg-[#050a08] border border-white/10 text-white rounded-lg p-2.5 text-[16px] font-bold">
+                        <input id="mn-note" placeholder="Not (isteğe bağlı)" class="flex-1 min-w-0 bg-[#050a08] border border-white/10 text-white rounded-lg p-2.5 text-[15px]">
+                    </div>
+                    <div id="mn-cats" class="flex flex-wrap gap-1.5"></div>
+                    <div class="flex gap-2">
+                        <button id="mn-add" class="flex-1 py-2.5 rounded-full bg-[#00ff9f] text-black font-extrabold text-[14px]">Kaydet</button>
+                        <button id="mn-zero" class="px-3 py-2.5 rounded-full bg-white/5 text-gray-200 text-[12px] font-semibold">Bugün harcamadım ✓</button>
+                    </div>
+                </div>
+                <div class="bg-[#07110e] border border-[#00ff9f]/20 rounded p-4 space-y-2">
+                    <div class="flex items-center justify-between"><h3 class="text-sm font-bold">🐷 Kumbara</h3><button id="mn-jar-edit" class="text-[11px] text-gray-400 underline">hedefi değiştir</button></div>
+                    <div id="mn-jar"></div>
+                </div>
+                <div class="bg-[#07110e] border border-[#00ff9f]/20 rounded p-4 space-y-2">
+                    <h3 class="text-sm font-bold">📊 Para nereye gitti</h3>
+                    <div id="mn-cat-bars" class="space-y-2"></div>
+                </div>
+                <div class="bg-[#07110e] border border-[#00ff9f]/20 rounded p-4 space-y-1">
+                    <h3 class="text-sm font-bold mb-1">🧾 Kayıtlar</h3>
+                    <div id="mn-list"></div>
+                </div>
+            </div>
+
             <div id="section-journal" class="hidden space-y-4">
                 <div class="bg-[#07110e] border border-[#00ff9f]/20 rounded p-4 space-y-3">
                     <div class="flex items-center justify-between border-b border-[#00ff9f]/10 pb-3">
@@ -818,7 +874,7 @@
     <nav id="bottom-nav" class="md:hidden fixed bottom-0 inset-x-0 z-40 grid grid-cols-6">
         <span id="bn-lens" aria-hidden="true"></span>
         <button data-bn="home" class="flex flex-col items-center gap-0.5 pt-2 pb-1.5 text-gray-500"><span class="text-[21px] leading-none">🏠</span><span class="text-[10px] font-semibold">Bugün</span><span class="bn-dot w-1 h-1 rounded-full bg-[#00ff9f] opacity-0"></span></button>
-        <button data-bn="calendar" class="flex flex-col items-center gap-0.5 pt-2 pb-1.5 text-gray-500"><span class="text-[21px] leading-none">🗓️</span><span class="text-[10px] font-semibold">Takvim</span><span class="bn-dot w-1 h-1 rounded-full bg-[#00ff9f] opacity-0"></span></button>
+        <button data-bn="money" class="flex flex-col items-center gap-0.5 pt-2 pb-1.5 text-gray-500"><span class="text-[21px] leading-none">💰</span><span class="text-[10px] font-semibold">Para</span><span class="bn-dot w-1 h-1 rounded-full bg-[#00ff9f] opacity-0"></span></button>
         <button data-bn="tree" class="flex flex-col items-center gap-0.5 pt-2 pb-1.5 text-gray-500"><span class="text-[21px] leading-none">🌌</span><span class="text-[10px] font-semibold">Yetenek</span><span class="bn-dot w-1 h-1 rounded-full bg-[#00ff9f] opacity-0"></span></button>
         <button data-bn="coach" class="flex flex-col items-center gap-0.5 pt-2 pb-1.5 text-gray-500"><span class="text-[21px] leading-none">🧭</span><span class="text-[10px] font-semibold">Koç</span><span class="bn-dot w-1 h-1 rounded-full bg-[#00ff9f] opacity-0"></span></button>
         <button data-bn="journal" class="flex flex-col items-center gap-0.5 pt-2 pb-1.5 text-gray-500"><span class="text-[21px] leading-none">📔</span><span class="text-[10px] font-semibold">Günlük</span><span class="bn-dot w-1 h-1 rounded-full bg-[#00ff9f] opacity-0"></span></button>
@@ -2759,6 +2815,8 @@
             renderHistoryLogs();
             renderXpChart();
             renderHabits();
+            renderMoney();
+            renderSpark();
             renderCalendar();
             drawRadar();
             renderActivityHeatmap();
@@ -3388,6 +3446,189 @@
         document.getElementById('xpc-tabs').addEventListener('click', e => { const b = e.target.closest('[data-xpc]'); if (b) { xpcMode = b.dataset.xpc; renderXpChart(); } });
         window.addEventListener('resize', () => renderXpChart());
 
+        // ================== GÜNÜN SÖZÜ + seni çağıran kısa hatırlatmalar ==================
+        var SPARK = [
+            'Bugün sadece bir adım at. Yarınki sen, bugünkü seni o adım için hatırlayacak.',
+            'Motivasyon gelir gider. Sen yine de kalk ve başla.',
+            'Alparslan adı bir unvan değil, her sabah yeniden kazanılan bir karar.',
+            'Kimse senin yerine tekrar yapamaz. Tekrar, ustalığın tek kapısı.',
+            'Zor gelen gün, en çok XP veren gündür.',
+            'Bugünkü küçük disiplin, yarınki büyük özgürlüğün taksiti.',
+            'Hazır hissetmeyi bekleme. Başladıkça hazır olursun.',
+            'Sadece bugünü kazan. Bir ömür, kazanılmış bugünlerden oluşur.',
+            'Kendine verdiğin sözü tut. Güven en önce içeride kurulur.',
+            'Yorulduğunda dur, ama bırakma.',
+            'Bir şeyi iyi yapmanın yolu, onu kötü yapmaya razı olarak başlamaktır.',
+            'Ertelediğin iş küçülmez; sadece ağırlaşır.',
+            'Dün olduğun kişiyi geçmek yeter. Başkasıyla yarışma.',
+            'Sessizce çalış. Sonuçlar senin yerine konuşsun.',
+            'Bugün 10 dakika, bir yıl sonra 60 saat eder.',
+            'Zihnin "yeter" dediğinde, aslında daha yolun başındasın.',
+            'Sevdiğin hayat, sevmediğin sıkıcı tekrarların arkasında bekliyor.',
+            'Bahane ile sonuç aynı cümlede yaşamaz.',
+            'Her "bir tane daha" seni dünkü sınırının ötesine taşır.',
+            'Rahatlık bir yatak gibidir: girmesi kolay, çıkması zor.',
+            'Bugün ekeceğin tohum, gölgesinde oturacağın ağaç olacak.',
+            'Kaybettiğin gün değil, vazgeçtiğin gün yenilirsin.',
+            'Plan yapmak güzel; ama plan, ilk adım atılınca gerçek olur.',
+            'Kendini affet, sonra yeniden başla. İkisi de güç ister.',
+            'Bir kitap, bir kelime, bir tekrar: büyük değişim küçük birimlerle gelir.',
+            'İstikrar yeteneği yener; çünkü yetenek her gün gelmez.',
+            'Bugün kendin için yapacağın en iyi şey, yapacağını söylediğin şeyi yapmak.',
+            'Korku "bekle" der, cesaret "şimdi". Kime kulak vereceğini sen seçersin.',
+            'Her sabah boş bir sayfa. Bugün ne yazacaksın?',
+            'Az ama her gün. Çok ama arada bir değil.',
+            'Emek görünmez, sonuç herkese görünür.',
+            'Kendi hikâyenin kahramanı ol; seyircisi değil.',
+        ];
+        var sparkOffset = 0;
+        function dayIndex() { const d = new Date(); return Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 864e5) + d.getFullYear() * 7; }
+        function sparkNudges() {
+            const out = [], t = getTodayStr();
+            try {
+                const g = dayGate(), streak = localState.streak?.current || 0;
+                const dayDone = localState.streak?.lastActiveDate === t && localState.streak?.dailyCompleted;
+                if (!dayDone) {
+                    if (streak) out.push(`🔥 <b>${streak} günlük</b> serin var. Bugün ${streak + 1} yap.`);
+                    if (!g.xp) out.push(`⚡ Bugün <b>${g.min - g.earned} XP</b> daha, günü tamamlamaya.`);
+                    if (!g.journal) out.push('📔 Günlüğün boş: birkaç cümle yaz, seri saysın.');
+                } else out.push(`✅ Bugünü kazandın. Seri <b>${streak} gün</b>.`);
+                const hb = (localState.habits || []).map(h => ({ h, d: (Date.now() - h.since) / 864e5 })).sort((a, b) => b.d - a.d)[0];
+                if (hb) { const nx = HABIT_STEPS.find(x => x > hb.d); out.push(`${esc(hb.h.icon)} ${Math.floor(hb.d)} gündür uzaksın${nx ? ` · ${nx}. gün hedefine ${Math.ceil(nx - hb.d)} gün` : ''}.`); }
+                const jar = localState.money?.jar; if (jar) out.push(`🐷 ${esc(jar.name)} kumbarası <b>%${Math.min(100, Math.round(jar.saved / jar.target * 100))}</b>.`);
+                if (localState.money && !localState.money.logDays?.includes(t)) out.push('💰 Bugünün muhasebesi girilmedi (+5 XP).');
+            } catch (e) {}
+            return out.slice(0, 3);
+        }
+        function renderSpark() {
+            const q = document.getElementById('spark-quote'); if (!q || !SPARK) return;
+            q.textContent = SPARK[(dayIndex() + sparkOffset) % SPARK.length];
+            document.getElementById('spark-nudges').innerHTML = sparkNudges().map(n => `<div class="text-[13px] text-gray-200">${n}</div>`).join('');
+        }
+        document.getElementById('spark-next').onclick = () => { sparkOffset++; renderSpark(); playSynthSound('click'); };
+
+        // ================== PARA (gelir + gider + kumbara) ==================
+        // Gider: localState.expenses [{ id, amount, cat, note, dateStr, ts }]. Gelir: mevcut incomeEntries (aylık gelir hedefiyle ortak).
+        var MN_OUT = [['yemek', '🍔', 'Yemek'], ['disari', '☕', 'Dışarı / kahve'], ['ulasim', '🚌', 'Ulaşım'], ['alisveris', '🛍️', 'Alışveriş'], ['eglence', '🎮', 'Eğlence'], ['abonelik', '📱', 'Abonelik'], ['fatura', '🏠', 'Ev / fatura'], ['egitim', '📚', 'Eğitim'], ['saglik', '💊', 'Sağlık'], ['diger', '🎁', 'Diğer']];
+        var MN_IN = [['maas', '💼', 'Maaş'], ['axl8', '🏎️', 'Axl8 / Etsy'], ['satis', '📦', 'Eşya satışı'], ['uygulama', '📱', 'Uygulama'], ['diger', '🎁', 'Diğer']];
+        var mnType = 'out', mnCat = 'yemek', mnMonth = null;
+        const mnFmt = n => Math.round(n).toLocaleString('tr-TR') + ' ₺';
+        function moneyState() {
+            if (!Array.isArray(localState.expenses)) localState.expenses = [];
+            localState.money ||= { logDays: [], jar: null };
+            localState.money.logDays ||= [];
+            return localState.money;
+        }
+        // Muhasebe serisi: o gün en az bir kayıt (ya da "harcamadım") = gün tamam; günde bir kez +5 XP
+        function moneyLogToday() {
+            const m = moneyState(), t = getTodayStr();
+            if (m.logDays.includes(t)) return;
+            m.logDays.push(t); m.logDays = m.logDays.slice(-400);
+            const st = moneyStreak();
+            let xp = 5, extra = '';
+            if (st > 0 && st % 7 === 0) { xp += 25; extra = ` · ${st} gün üst üste! +25 bonus`; }
+            localState.xp = (localState.xp || 0) + xp;
+            recordActionLog(`💰 Muhasebe tutuldu${extra ? ' (' + st + ' gün seri)' : ''}`, xp, 'FIN', tree()?.nodes?.butce ? 'butce' : null);
+            triggerAlert(`💰 Bugünün muhasebesi tamam: +${xp} XP${extra}`);
+        }
+        function moneyStreak() {
+            const days = new Set(moneyState().logDays); let n = 0; const d = new Date();
+            if (!days.has(toLocalDateStr(d))) d.setDate(d.getDate() - 1); // bugün henüz girilmediyse dünden say
+            while (days.has(toLocalDateStr(d))) { n++; d.setDate(d.getDate() - 1); }
+            return n;
+        }
+        function renderMoney() {
+            const box = document.getElementById('section-money'); if (!box || !MN_OUT) return;
+            const m = moneyState(); mnMonth ||= getMonthKey();
+            const [y, mo] = mnMonth.split('-').map(Number);
+            document.getElementById('mn-month').textContent = new Date(y, mo - 1, 1).toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' });
+            document.getElementById('mn-next').style.visibility = mnMonth >= getMonthKey() ? 'hidden' : '';
+            const inc = (localState.incomeEntries || []).filter(e => (e.dateStr || '').startsWith(mnMonth));
+            const exp = localState.expenses.filter(e => (e.dateStr || '').startsWith(mnMonth));
+            const tin = inc.reduce((a, e) => a + (Number(e.amount) || 0), 0), tout = exp.reduce((a, e) => a + (Number(e.amount) || 0), 0), net = tin - tout;
+            document.getElementById('mn-in').textContent = mnFmt(tin);
+            document.getElementById('mn-out').textContent = mnFmt(tout);
+            const ne = document.getElementById('mn-net'); ne.textContent = (net < 0 ? '−' : '') + mnFmt(Math.abs(net)); ne.style.color = net < 0 ? '#fca5a5' : '#fff';
+            const goal = localState.monthlyTarget || 10000, gp = Math.min(100, Math.round(tin / goal * 100));
+            document.getElementById('mn-goal').innerHTML = `<div class="flex justify-between text-[11px] text-gray-400"><span>Aylık gelir hedefi: <b class="text-gray-200">${mnFmt(goal)}</b></span><span>%${gp}</span></div><div class="h-1.5 rounded-full bg-white/5 mt-1"><div class="h-full rounded-full bg-emerald-400" style="width:${gp}%"></div></div>`;
+            const st = moneyStreak(), doneToday = m.logDays.includes(getTodayStr());
+            document.getElementById('mn-streak').innerHTML = `${st ? `🔥 <b>${st} gün</b> üst üste muhasebe` : 'Bugün ilk kaydını gir, seri başlasın'} · ${doneToday ? '<span class="text-emerald-300">bugün tamam ✓</span>' : '<span class="text-amber-300">bugün henüz kayıt yok (+5 XP)</span>'}`;
+            // tür + kategori seçimi
+            document.querySelectorAll('#mn-type [data-t]').forEach(b => { const on = b.dataset.t === mnType; b.style.background = on ? (mnType === 'out' ? 'rgba(248,113,113,.22)' : 'rgba(52,211,153,.22)') : ''; b.style.color = on ? '#fff' : '#9ca3af'; b.style.fontWeight = on ? '700' : '500'; });
+            const cats = mnType === 'out' ? MN_OUT : MN_IN;
+            if (!cats.some(c => c[0] === mnCat)) mnCat = cats[0][0];
+            document.getElementById('mn-cats').innerHTML = cats.map(([id, ic, nm]) => `<button data-cat="${id}" class="px-2.5 py-1 rounded-full text-[12px] border ${id === mnCat ? 'border-[#00ff9f]/60 bg-[#00ff9f]/10 text-white' : 'border-white/10 text-gray-400'}">${ic} ${nm}</button>`).join('');
+            document.getElementById('mn-zero').style.display = doneToday ? 'none' : '';
+            // kumbara
+            const jar = m.jar;
+            document.getElementById('mn-jar').innerHTML = jar ? (() => {
+                const pct = Math.min(100, Math.round(jar.saved / jar.target * 100));
+                return `<div class="flex items-end justify-between"><div><div class="text-[13px] text-gray-300">${esc(jar.icon || '🎯')} ${esc(jar.name)}</div><div class="text-[20px] font-extrabold text-white">${mnFmt(jar.saved)} <span class="text-[13px] text-gray-400 font-semibold">/ ${mnFmt(jar.target)}</span></div></div><div class="text-[22px] font-extrabold text-emerald-300">%${pct}</div></div>
+                    <div class="h-3 rounded-full bg-white/5 overflow-hidden mt-1"><div class="h-full rounded-full" style="width:${pct}%;background:linear-gradient(90deg,#34d399,#a7f3d0)"></div></div>
+                    <div class="text-[11px] text-gray-400 mt-1">${pct >= 100 ? '🏆 Hedefe ulaştın!' : `${mnFmt(jar.target - jar.saved)} kaldı`}</div>
+                    <div class="flex gap-2 mt-2"><button data-jar="add" class="flex-1 py-2 rounded-full bg-emerald-400/15 text-emerald-200 font-bold text-[13px]">＋ Kumbaraya at</button><button data-jar="take" class="px-3 py-2 rounded-full bg-white/5 text-gray-400 text-[12px]">Çek</button></div>`;
+            })() : `<div class="text-[12px] text-gray-400">Biriktirmek istediğin bir şey var mı? (örn. Mac mini)</div><button data-jar="new" class="mt-2 w-full py-2 rounded-full bg-emerald-400/15 text-emerald-200 font-bold text-[13px]">🎯 Kumbara hedefi koy</button>`;
+            // kategori dağılımı
+            const byCat = {}; exp.forEach(e => byCat[e.cat] = (byCat[e.cat] || 0) + (Number(e.amount) || 0));
+            const rows = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
+            const mx = rows[0]?.[1] || 1;
+            document.getElementById('mn-cat-bars').innerHTML = rows.map(([c, v]) => { const d = MN_OUT.find(x => x[0] === c) || ['', '🎁', c];
+                return `<div><div class="flex justify-between text-[12px]"><span class="text-gray-300">${d[1]} ${d[2]}</span><span class="text-white font-semibold">${mnFmt(v)} <span class="text-gray-500 font-normal">%${Math.round(v / tout * 100)}</span></span></div><div class="h-2 rounded-full bg-white/5 mt-1"><div class="h-full rounded-full bg-red-300/70" style="width:${v / mx * 100}%"></div></div></div>`; }).join('') || '<div class="text-[12px] text-gray-500">Bu ay gider kaydı yok.</div>';
+            // kayıt listesi (gün gün)
+            const all = [...inc.map(e => ({ ...e, _t: 'in' })), ...exp.map(e => ({ ...e, _t: 'out' }))].sort((a, b) => (b.dateStr + (b.ts || b.id)).localeCompare(a.dateStr + (a.ts || a.id)));
+            let lastDay = '', h = '';
+            for (const e of all.slice(0, 80)) {
+                if (e.dateStr !== lastDay) { lastDay = e.dateStr; h += `<div class="text-[11px] text-gray-500 font-bold mt-2">${new Date(e.dateStr + 'T12:00').toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' })}</div>`; }
+                const d = e._t === 'out' ? (MN_OUT.find(x => x[0] === e.cat) || ['', '🎁', 'Diğer']) : null;
+                const label = e._t === 'out' ? `${d[1]} ${d[2]}${e.note ? ' · ' + esc(e.note) : ''}` : `💰 ${esc(e.source || 'Gelir')}`;
+                h += `<div class="flex items-center justify-between py-1.5 border-b border-white/5 text-[13px]"><span class="text-gray-200 truncate">${label}</span><span class="flex items-center gap-2 shrink-0"><b class="${e._t === 'out' ? 'text-red-300' : 'text-emerald-300'}">${e._t === 'out' ? '−' : '+'}${mnFmt(e.amount)}</b>${e._t === 'out' ? `<button data-del-exp="${e.id}" class="text-gray-600 text-xs" aria-label="Sil">✕</button>` : ''}</span></div>`;
+            }
+            document.getElementById('mn-list').innerHTML = h || '<div class="text-[12px] text-gray-500">Bu ay kayıt yok.</div>';
+        }
+        document.getElementById('section-money').addEventListener('click', async (e) => {
+            const t = e.target.closest('button'); if (!t) return;
+            const m = moneyState();
+            if (t.dataset.t) { mnType = t.dataset.t; renderMoney(); return; }
+            if (t.dataset.cat) { mnCat = t.dataset.cat; renderMoney(); return; }
+            if (t.id === 'mn-prev' || t.id === 'mn-next') {
+                const [y, mo] = (mnMonth || getMonthKey()).split('-').map(Number); const d = new Date(y, mo - 1 + (t.id === 'mn-prev' ? -1 : 1), 1);
+                mnMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; renderMoney(); return;
+            }
+            if (t.id === 'mn-add') {
+                const amount = Math.round(Number(String(document.getElementById('mn-amount').value).replace(',', '.')) * 100) / 100;
+                if (!(amount > 0)) { triggerAlert('Bir tutar yaz.', 'error'); return; }
+                const note = document.getElementById('mn-note').value.trim();
+                if (mnType === 'out') localState.expenses.push({ id: 'e' + Date.now().toString(36), amount, cat: mnCat, note, dateStr: getTodayStr(), ts: Date.now() });
+                else { const c = MN_IN.find(x => x[0] === mnCat); addIncomeEntry(`${c[1]} ${c[2]}${note ? ' · ' + note : ''}`, amount); }
+                document.getElementById('mn-amount').value = ''; document.getElementById('mn-note').value = '';
+                mnMonth = getMonthKey();
+                moneyLogToday();
+            } else if (t.id === 'mn-zero') { moneyLogToday(); }
+            else if (t.dataset.delExp) { if (!confirm('Bu gider silinsin mi?')) return; localState.expenses = localState.expenses.filter(x => x.id !== t.dataset.delExp); }
+            else if (t.dataset.jar === 'new' || t.id === 'mn-jar-edit') {
+                const name = (prompt('Ne için biriktiriyorsun?', m.jar?.name || 'Mac mini') || '').trim(); if (!name) return;
+                const target = Number(String(prompt('Hedef tutar (₺):', m.jar?.target || '') || '').replace(/\./g, '').replace(',', '.')); if (!(target > 0)) return;
+                const icon = (prompt('Simgesi (bir emoji):', m.jar?.icon || '🎯') || '🎯').trim().slice(0, 4);
+                m.jar = { name, target, icon, saved: m.jar?.saved || 0, hit: m.jar?.hit || [] };
+            } else if (t.dataset.jar === 'add' || t.dataset.jar === 'take') {
+                const v = Number(String(prompt(t.dataset.jar === 'add' ? 'Kumbaraya ne kadar atıyorsun? (₺)' : 'Ne kadar çekiyorsun? (₺)') || '').replace(',', '.')); if (!(v > 0)) return;
+                const before = Math.floor(m.jar.saved / m.jar.target * 4);
+                m.jar.saved = Math.max(0, m.jar.saved + (t.dataset.jar === 'add' ? v : -v));
+                const after = Math.floor(m.jar.saved / m.jar.target * 4);
+                m.jar.hit ||= [];
+                if (t.dataset.jar === 'add') {
+                    moneyLogToday();
+                    // %25 / %50 / %75 / %100: her biri bir kez XP
+                    for (let q = before + 1; q <= Math.min(4, after); q++) if (!m.jar.hit.includes(q)) {
+                        m.jar.hit.push(q); const xp = q * 25; localState.xp = (localState.xp || 0) + xp;
+                        recordActionLog(`🐷 Kumbara %${q * 25}: ${m.jar.name}`, xp, 'FIN');
+                        setTimeout(() => { triggerAlert(`🐷 ${esc(m.jar.icon)} ${esc(m.jar.name)} kumbarası %${q * 25} doldu! +${xp} XP`); try { celebrate(m.jar.icon || '🐷'); playSynthSound('success'); } catch (e2) {} }, 500);
+                    }
+                }
+            } else return;
+            playSynthSound('click'); renderMoney(); updateDashboardUI(); await securePersistVault();
+        });
+
         // ================== UZAK DURDUKLARIM (kötü alışkanlık sayacı) ==================
         // habits: [{ id, name, icon, since (ms: son başlangıç), created, best (ms), relapses: [{ at, lasted }], milestones: [gün] }]
         var HABIT_STEPS = [1, 3, 7, 14, 30, 60, 90, 180, 365];
@@ -3990,7 +4231,7 @@
             formatPomoDisplay();
         };
 
-        const tabs = ['tasks', 'history', 'calendar', 'tree', 'coach', 'journal'];
+        const tabs = ['tasks', 'history', 'calendar', 'tree', 'coach', 'journal', 'money'];
         tabs.forEach(t => {
             const btn = document.getElementById(`nav-${t}`);
             if (!btn) return;
@@ -4654,6 +4895,7 @@ Bugünün tarihi: ${getTodayStr()} (1. gün bugün).`;
         }
         window.addEventListener('resize', () => moveLens());
 
+        window.goMobileTab = (t) => goMobileTab(t);
         function goMobileTab(t) {
             if (t === 'home') { document.getElementById('nav-tasks')?.click(); document.body.dataset.tab = 'home'; }
             else if (t === 'profile') { document.getElementById('nav-history')?.click(); document.body.dataset.tab = 'profile'; }

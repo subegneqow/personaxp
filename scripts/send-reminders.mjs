@@ -96,6 +96,19 @@ for (const doc of snap.docs) {
             }
         }
     }
+    // 21:30'dan sonra: o gün hiç muhasebe kaydı yoksa "bugün ne harcadın?" (günde bir kez)
+    const moneyDays = st.money?.logDays || [];
+    if (st.money?.reminder !== false && now.min >= 21 * 60 + 30 && lastSent.money !== now.date && !moneyDays.includes(now.date)) {
+        lastSent.money = now.date;
+        const streakN = (() => { const set = new Set(moneyDays); let n = 0; const d = new Date(now.date + "T12:00:00"); d.setDate(d.getDate() - 1); while (set.has(d.toISOString().slice(0, 10))) { n++; d.setDate(d.getDate() - 1); } return n; })();
+        const title = streakN ? `💰 ${streakN} günlük muhasebe serin bekliyor` : "💰 Bugün ne harcadın?";
+        const body = "30 saniye: harcamalarını gir ya da \"bugün harcamadım\" de (+5 XP).";
+        console.log(`${doc.ref.path} para: ${title}`);
+        if (!DRY) {
+            const res = await fcm.sendEachForMulticast({ tokens, data: { title, body, tag: "personaxp-money", link: "https://subegneqow.github.io/personaxp/" }, webpush: { headers: { Urgency: "high", TTL: "3600" } } });
+            sent += res.successCount;
+        }
+    }
     if (!DRY) await stateRef.set({ lastSent }, { merge: true });
 }
 console.log(`Bitti. Gönderilen bildirim: ${sent}`);
