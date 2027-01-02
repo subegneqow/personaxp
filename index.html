@@ -12,7 +12,7 @@
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
     <link rel="icon" type="image/png" href="icon-192.png">
     <title>PersonaXP</title>
-    <link rel="stylesheet" href="tw.css?v=5708347b">
+    <link rel="stylesheet" href="tw.css?v=77a4b46c">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;700;800&display=swap" rel="stylesheet">
     <style>
         body { 
@@ -1958,7 +1958,7 @@
         }
 
         // ================== BEYİN: canlı, fiziksel yetenek ağı (Obsidian grafiği gibi) ==================
-        const BR = { nodes: new Map(), links: [], cam: { x: 0, y: 0, k: 1 }, camT: { x: 0, y: 0, k: 1 }, raf: 0, cv: null, ctx: null, w: 0, h: 0, dpr: 1, focus: null, fit: true };
+        const BR = window.__BR = { nodes: new Map(), links: [], cam: { x: 0, y: 0, k: 1 }, camT: { x: 0, y: 0, k: 1 }, raf: 0, cv: null, ctx: null, w: 0, h: 0, dpr: 1, focus: null, fit: true };
         const brEase = (a, b, t) => a + (b - a) * t;
         function brainBuild() {
             const want = new Map(), links = [];
@@ -1980,6 +1980,25 @@
                     links.push({ a: r.id, b: id, len: 62 + Math.min(40, visibleLeaves(r.id).length * 2), kind: 'branch', color: col });
                 }
             });
+            // Harita önerileri ağın içinde: 🌱 doğmak üzere olan yetenek, 🌿 uzmanlaşma, 🔗 sinerji
+            try {
+                const I = computeSkillInsights(); BR.insights = I;
+                for (const d of I.discover) if (want.has(d.root)) {
+                    const id = '__seed__' + d.stem;
+                    want.set(id, { id, kind: 'seed', r: 11, color: '#34d399', icon: '🌱', label: `${d.name}?`, parent: d.root, sug: { type: 'discover', d } });
+                    links.push({ a: d.root, b: id, len: 80, kind: 'suggest', color: '#34d399' });
+                }
+                for (const x of I.split) if (want.has(x.id)) {
+                    const id = '__split__' + x.id;
+                    want.set(id, { id, kind: 'seed', r: 10, color: '#38bdf8', icon: '🌿', label: `${x.kw.replace(/^./, ch => ch.toLocaleUpperCase('tr-TR'))}?`, parent: x.id, sug: { type: 'split', x } });
+                    links.push({ a: x.id, b: id, len: 55, kind: 'suggest', color: '#38bdf8' });
+                }
+                for (const x of I.synergy) if (want.has(x.a) && want.has(x.b)) {
+                    const id = '__syn__' + x.a + '|' + x.b;
+                    want.set(id, { id, kind: 'syn', r: 9, color: '#fbbf24', icon: '🔗', label: '', parent: x.a, sug: { type: 'synergy', x } });
+                    links.push({ a: x.a, b: id, len: 60, kind: 'suggest', color: '#fbbf24' }, { a: id, b: x.b, len: 60, kind: 'suggest', color: '#fbbf24' });
+                }
+            } catch (e) { BR.insights = null; }
             // pasif bağlantılar (yetenekten yeteneğe)
             for (const n of nodesArr()) for (const l of (n.links || [])) if (want.has(n.id) && want.has(l.to) && n.id !== l.to) links.push({ a: n.id, b: l.to, len: 140, kind: 'passive', pct: l.pct, color: '#fbbf24' });
             // var olanların konumunu koru, yenileri ebeveyninden doğsun, gidenler küçülerek kaybolsun
@@ -1996,6 +2015,35 @@
             for (const [id, n] of BR.nodes) if (!want.has(id)) n.dying = true;
             BR.links = links;
             BR.focus = treeSelected && want.has(treeSelected) ? treeSelected : null;
+        }
+        const BR_SPRITES = new Map();
+        function brainSprite(n) {
+            const key = [n.kind, n.color, Math.round(n.r), n.lit ? 1 : 0, n.icon || '', n.tier || 1, n.lvl || 0].join('|');
+            let sp = BR_SPRITES.get(key); if (sp) return sp;
+            const pad = n.kind === 'hub' ? 34 : 22, r = n.r, size = (r + pad) * 2, dpr = 2;
+            const cv = document.createElement('canvas'); cv.width = cv.height = Math.ceil(size * dpr);
+            const c = cv.getContext('2d'); c.scale(dpr, dpr); const x = size / 2, y = size / 2;
+            if (n.kind === 'more' || n.kind === 'seed' || n.kind === 'syn') {
+                if (n.kind !== 'more') { c.shadowColor = n.color; c.shadowBlur = 14; }
+                c.fillStyle = n.kind === 'more' ? 'transparent' : 'rgba(10,20,18,.85)';
+                c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); c.shadowBlur = 0;
+                c.strokeStyle = n.color; c.lineWidth = 1.4; c.setLineDash([3, 3]); c.stroke(); c.setLineDash([]);
+                if (n.icon) { c.font = `${Math.round(r * 1.05)}px system-ui, "Apple Color Emoji"`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(n.icon, x, y + 1); }
+            } else {
+                const dim = n.kind === 'leaf' && !n.lit;
+                if (!dim) { c.shadowColor = n.color; c.shadowBlur = n.kind === 'hub' ? 30 : 16; }
+                const g = c.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.1, x, y, r);
+                g.addColorStop(0, dim ? '#2a3338' : '#ffffff66'); g.addColorStop(0.25, dim ? '#1b2226' : n.color); g.addColorStop(1, dim ? '#13181b' : n.color + 'aa');
+                c.fillStyle = n.kind === 'hub' ? '#0b1412' : g;
+                c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); c.shadowBlur = 0;
+                if (n.kind === 'hub') { c.strokeStyle = n.color; c.lineWidth = 2.5; c.stroke(); c.fillStyle = '#fff'; c.font = '700 15px Inter, system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(n.lvl), x, y + 1); }
+                if (n.tier > 1) for (let k = 0; k < n.tier - 1; k++) { c.globalAlpha = 0.5 - k * 0.12; c.strokeStyle = n.color; c.lineWidth = 1; c.beginPath(); c.arc(x, y, r + 4 + k * 4, 0, Math.PI * 2); c.stroke(); }
+                c.globalAlpha = dim ? 0.6 : 1;
+                if (n.icon) { c.font = `${Math.round(r * 1.05)}px system-ui, "Apple Color Emoji"`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(n.icon, x, y + 1); }
+            }
+            sp = { cv, size }; BR_SPRITES.set(key, sp);
+            if (BR_SPRITES.size > 400) BR_SPRITES.delete(BR_SPRITES.keys().next().value);
+            return sp;
         }
         function brainNeighbors(id) {
             const set = new Set([id]);
@@ -2026,8 +2074,8 @@
                 else if (n.pinned) { n.vx = n.vy = 0; }
                 else {
                     // canlılık: her düğüm kendi ritminde hafifçe salınır
-                    n.vx += Math.sin(t * 0.0007 + n.seed) * 0.03 - n.x * 0.0009;
-                    n.vy += Math.cos(t * 0.0006 + n.seed * 1.3) * 0.03 - n.y * 0.0009;
+                    n.vx += Math.sin(t * 0.0007 + n.seed) * 0.018 - n.x * 0.0009;
+                    n.vy += Math.cos(t * 0.0006 + n.seed * 1.3) * 0.018 - n.y * 0.0009;
                     n.vx *= 0.84; n.vy *= 0.84; n.x += n.vx; n.y += n.vy;
                 }
                 n.s = brEase(n.s, n.dying ? 0 : 1, 0.12);
@@ -2050,7 +2098,7 @@
                 const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, bend = l.kind === 'passive' ? 0.25 : 0.08;
                 const cx = mx - (b.y - a.y) * bend, cy = my + (b.x - a.x) * bend;
                 c.strokeStyle = l.color; c.lineWidth = (l.kind === 'trunk' ? 2.6 : l.kind === 'passive' ? 1.4 : 1.6) / Math.sqrt(cam.k);
-                c.setLineDash(l.kind === 'passive' ? [4, 5] : []);
+                c.setLineDash(l.kind === 'passive' || l.kind === 'suggest' ? [4, 5] : []);
                 c.beginPath(); c.moveTo(a.x, a.y); c.quadraticCurveTo(cx, cy, b.x, b.y); c.stroke();
                 // bağlantı boyunca akan ışık (canlı sinir hissi)
                 if (l.kind !== 'branch' || b.lit) {
@@ -2061,39 +2109,24 @@
                 }
             }
             c.setLineDash([]);
-            // düğümler
+            // düğümler: parıltılı daire + simge önceden hazırlanmış görsellerden (Safari'de her karede gölge çizmek kasıyordu)
             const labelAll = cam.k > 0.7;
             for (const n of BR.nodes.values()) {
-                const r = n.r * n.s * (n.id === BR.focus ? 1 + Math.sin(t * 0.004) * 0.06 : 1);
+                const pulse = n.id === BR.focus || n.kind === 'seed' || n.kind === 'syn' ? 1 + Math.sin(t * 0.004 + n.seed) * 0.07 : 1;
+                const r = n.r * n.s * pulse;
                 if (r < 0.5) continue;
-                c.globalAlpha = n.a * (n.faded ? 0.5 : 1) * (n.kind === 'leaf' && !n.lit ? 0.6 : 1);
-                if (n.kind === 'more') {
-                    c.strokeStyle = n.color; c.lineWidth = 1.2; c.setLineDash([3, 3]);
-                    c.beginPath(); c.arc(n.x, n.y, r, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
-                } else {
-                    const glow = n.kind === 'hub' || n.kind === 'root' || n.lit;
-                    if (glow) { c.shadowColor = n.color; c.shadowBlur = (n.kind === 'hub' ? 30 : 16) * (0.8 + Math.sin(t * 0.002 + n.seed) * 0.2); }
-                    const g = c.createRadialGradient(n.x - r * 0.35, n.y - r * 0.35, r * 0.1, n.x, n.y, r);
-                    g.addColorStop(0, n.kind === 'leaf' && !n.lit ? '#2a3338' : '#ffffff55'); g.addColorStop(0.25, n.kind === 'leaf' && !n.lit ? '#1b2226' : n.color); g.addColorStop(1, n.kind === 'leaf' && !n.lit ? '#13181b' : n.color + 'aa');
-                    c.fillStyle = n.kind === 'hub' ? '#0b1412' : g;
-                    c.beginPath(); c.arc(n.x, n.y, r, 0, Math.PI * 2); c.fill();
-                    c.shadowBlur = 0;
-                    if (n.kind === 'hub') { c.strokeStyle = n.color; c.lineWidth = 2.5; c.stroke(); }
-                    if (n.tier > 1) for (let k = 0; k < n.tier - 1; k++) { c.globalAlpha = n.a * (0.5 - k * 0.12); c.strokeStyle = n.color; c.lineWidth = 1; c.beginPath(); c.arc(n.x, n.y, r + 4 + k * 4, 0, Math.PI * 2); c.stroke(); }
-                    c.globalAlpha = n.a;
-                    if (n.icon) { c.font = `${Math.round(r * 1.05)}px system-ui, "Apple Color Emoji"`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(n.icon, n.x, n.y + 1); }
-                    if (n.kind === 'hub') { c.fillStyle = '#fff'; c.font = '700 15px Inter, system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(n.lvl), n.x, n.y + 1); }
-                }
-                // isimler
-                const show = n.kind === 'root' || n.kind === 'more' || n.kind === 'hub' || n.id === BR.focus || (BR.focusSet && BR.focusSet.has(n.id)) || (labelAll && n.lit);
-                if (show) {
+                c.globalAlpha = n.a * (n.faded ? 0.5 : 1);
+                const sp = brainSprite(n), sz = sp.size * (r / n.r);
+                c.drawImage(sp.cv, n.x - sz / 2, n.y - sz / 2, sz, sz);
+                const show = n.kind !== 'leaf' || n.id === BR.focus || (BR.focusSet && BR.focusSet.has(n.id)) || (labelAll && n.lit);
+                if (show && n.kind !== 'syn') {
                     c.globalAlpha = n.a * (n.kind === 'leaf' && !n.lit ? 0.7 : 1);
                     const fs = (n.kind === 'root' ? 12.5 : 11) / Math.max(0.75, Math.min(1.4, cam.k));
                     c.font = `${n.kind === 'root' || n.id === BR.focus ? 700 : 500} ${fs}px Inter, system-ui`;
                     c.textAlign = 'center'; c.textBaseline = 'top';
                     const txt = n.kind === 'hub' ? 'SEN' : n.label;
-                    c.fillStyle = 'rgba(0,0,0,.55)'; c.fillText(txt, n.x + 0.8, n.y + r + 5.8);
-                    c.fillStyle = n.kind === 'root' ? n.color : '#e5e7eb'; c.fillText(txt, n.x, n.y + r + 5);
+                    c.fillStyle = 'rgba(0,0,0,.6)'; c.fillText(txt, n.x + 0.8, n.y + r + 5.8);
+                    c.fillStyle = n.kind === 'root' ? n.color : n.kind === 'seed' ? '#a7f3d0' : '#e5e7eb'; c.fillText(txt, n.x, n.y + r + 5);
                 }
             }
             c.restore(); c.globalAlpha = 1;
@@ -2106,6 +2139,9 @@
             if (BR.autoFit && t < BR.autoFit && !BR.touched && !BR.focus && (BR.fc = (BR.fc || 0) + 1) % 8 === 0) brainFit(); // açılışta ağ yerleşirken ortala
             const cam = BR.cam, T = BR.camT;
             cam.x = brEase(cam.x, T.x, 0.1); cam.y = brEase(cam.y, T.y, 0.1); cam.k = brEase(cam.k, T.k, 0.1);
+            // boşta kalınca 30 kare/sn yeter (pil ve akıcılık); dokununca tekrar 60
+            const idle = t - (BR.lastTouch || 0) > 4000;
+            if (idle && (BR.frame = (BR.frame || 0) + 1) % 2) { BR.raf = requestAnimationFrame(brainLoop); return; }
             BR.focusSet = BR.focus ? brainNeighbors(BR.focus) : null;
             brainStep(t); brainDraw(t);
             BR.raf = requestAnimationFrame(brainLoop);
@@ -2138,14 +2174,14 @@
                 BR.ctx = BR.cv.getContext('2d'); BR.fit = true;
                 const pts = new Map(); let down = null, moved = false, drag = null, pinch = null;
                 BR.cv.onpointerdown = (e) => {
-                    BR.touched = true;
+                    BR.touched = true; BR.lastTouch = performance.now();
                     BR.cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
                     if (pts.size === 1) { down = { x: e.clientX, y: e.clientY, cam: { ...BR.camT }, node: brainHit(e.clientX, e.clientY), t: Date.now() }; moved = false; drag = null; }
                     else if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), k: BR.camT.k }; drag = null; if (down?.node) down.node.pinned = false; }
                     brainKick();
                 };
                 BR.cv.onpointermove = (e) => {
-                    if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+                    if (!pts.has(e.pointerId)) return; BR.lastTouch = performance.now(); pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
                     if (pts.size === 2 && pinch) { const [a, b] = [...pts.values()]; BR.camT.k = BR.cam.k = Math.max(0.3, Math.min(3, pinch.k * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d)); moved = true; return; }
                     if (!down) return;
                     const dx = e.clientX - down.x, dy = e.clientY - down.y;
@@ -2159,8 +2195,9 @@
                     if (drag) { drag.pinned = false; drag.vx = drag.vy = 0; drag = null; }
                     if (pts.size === 0 && down && !moved) {
                         const n = down.node;
-                        if (!n) { if (treeSelected) { treeSelected = null; brainBuild(); renderNodeInfo(); } }
+                        if (!n) { BR.sugOpen = null; if (treeSelected) { treeSelected = null; brainBuild(); renderNodeInfo(); } brainInfoSync(); }
                         else if (n.kind === 'hub') brainFit();
+                        else if (n.sug) { brainSuggest(n); BR.camT = { x: n.x, y: n.y, k: Math.max(BR.camT.k, 1.1) }; }
                         else {
                             window.selectTreeNode(n.id);
                             if (n.kind !== 'more') BR.camT = { x: n.x, y: n.y, k: Math.max(BR.camT.k, 1.15) };
@@ -2170,7 +2207,7 @@
                 };
                 BR.cv.onpointerup = up; BR.cv.onpointercancel = up;
                 BR.cv.onwheel = (e) => {
-                    e.preventDefault(); BR.touched = true;
+                    e.preventDefault(); BR.touched = true; BR.lastTouch = performance.now();
                     if (!e.ctrlKey && !e.metaKey) { BR.camT.x += e.deltaX / BR.cam.k; BR.camT.y += e.deltaY / BR.cam.k; }
                     else { const f = Math.exp(-Math.max(-0.5, Math.min(0.5, e.deltaY * 0.01))); BR.camT.k = Math.max(0.3, Math.min(3, BR.camT.k * f)); }
                     brainKick();
@@ -2178,8 +2215,22 @@
                 requestAnimationFrame(() => brainResize());
             }
         }
+        // önerinin kartı haritanın içinde açılır (küçük ve tam ekranda)
+        function brainSuggest(n) {
+            const bi = document.getElementById('brain-info'); if (!bi) return;
+            const g = n.sug, N = id => tree().nodes[id];
+            const btn = (label, act, arg, main) => `<button data-ins="${act}" data-arg="${esc(arg)}" class="px-3 py-2 rounded-full text-[12px] font-bold ${main ? 'bg-[#00ff9f] text-black' : 'bg-white/10 text-gray-200'}">${label}</button>`;
+            let h = '';
+            if (g.type === 'discover') h = `<div class="text-[11px] font-bold text-emerald-300">🌱 Yeni bir yetenek doğuyor</div><div class="text-[15px] font-bold text-white mt-0.5">${esc(g.d.name)}</div><div class="text-[12px] text-gray-400">${g.d.count} kez yaptın, hiçbir yeteneğe uymuyor.</div><div class="flex gap-2 mt-2">${btn('Yetenek yap', 'discover', g.d.stem, true)}${btn('Yoksay', 'nodiscover', g.d.stem)}</div>`;
+            else if (g.type === 'split') { const nn = N(g.x.id); h = `<div class="text-[11px] font-bold text-sky-300">🌿 Uzmanlaşma</div><div class="text-[13px] text-white mt-0.5">${esc(nn.icon)} <b>${esc(nn.name)}</b> içinde <b>${esc(g.x.kw)}</b> ${g.x.count} kez geçti. Ayrı dal olsun mu?</div><div class="flex gap-2 mt-2">${btn('Ayır', 'split', g.x.id + ':' + g.x.kw, true)}${btn('Hayır', 'nosplit', g.x.id + ':' + g.x.kw)}</div>`; }
+            else { const a = N(g.x.a), b = N(g.x.b); h = `<div class="text-[11px] font-bold text-amber-300">🔗 Birlikte büyüyorlar</div><div class="text-[13px] text-white mt-0.5">${esc(a.icon)} <b>${esc(a.name)}</b> + ${esc(b.icon)} <b>${esc(b.name)}</b> · ${g.x.days} gün aynı gün çalıştın. Birbirine %10 pasif XP versin mi?</div><div class="flex gap-2 mt-2">${btn('Bağla', 'link', g.x.a + '|' + g.x.b, true)}${btn('Hayır', 'nolink', g.x.a + '|' + g.x.b)}</div>`; }
+            bi.innerHTML = h; bi.classList.remove('hidden'); document.getElementById('brain-hint')?.classList.add('hidden');
+            BR.sugOpen = n.id; playSynthSound('click');
+        }
         function brainInfoSync() {
             const bi = document.getElementById('brain-info'), w = document.getElementById('brain-wrap'); if (!bi || !w) return;
+            if (BR.sugOpen && BR.nodes.has(BR.sugOpen)) return; // öneri kartı açıkken dokunma
+            BR.sugOpen = null;
             const show = w.classList.contains('brain-full') && treeSelected && !isMoreId(treeSelected);
             bi.classList.toggle('hidden', !show);
             document.getElementById('brain-hint')?.classList.toggle('hidden', !!show);
@@ -2250,7 +2301,13 @@
         function activity() { const k = (localState.actionLogs || []).length + ':' + getTodayStr(); if (k !== _actKey) { _actCache = skillActivity(); _actKey = k; } return _actCache; }
         function skillFading(id) { const l = activity().last[id]; return !!l && l < daysAgoStr(21); }
 
+        let _insKey = '', _insVal = null;
         function computeSkillInsights() {
+            const k = [(localState.actionLogs || []).length, Object.keys(tree().nodes).length, JSON.stringify(tree().dismissed || {}), (localState.routines || []).length, (localState.directives || []).length, getTodayStr()].join('|');
+            if (k === _insKey && _insVal) return _insVal;
+            _insVal = computeSkillInsightsRaw(); _insKey = k; return _insVal;
+        }
+        function computeSkillInsightsRaw() {
             const memo = treeMemo(), out = { discover: [], split: [], synergy: [], forecast: [], fading: [] };
             const logs = localState.actionLogs || [];
             // 1) Keşif: hiçbir yeteneğe uymayan, tekrar eden kelimeler
@@ -2326,11 +2383,13 @@
             if (I.forecast.length) h += `<div class="text-[11px] font-bold text-purple-300 mt-3">🔮 Bu tempoyla</div>` + I.forecast.map(f => { const n = N(f.id), nt = tierOf(f.lvl + 1) > tierOf(f.lvl); return row(`${esc(n.icon)} <b>${esc(skillDisplayName(n, f.lvl))}</b> → <b>${f.days} günde</b> Lv ${f.lvl + 1}${nt ? ` <span class="text-amber-300">⬆️ evrim!</span>` : ''}`); }).join('');
             if (I.fading.length) h += `<div class="text-[11px] font-bold text-gray-400 mt-3">🍂 Solmaya başladı</div>` + I.fading.map(f => { const n = N(f.id); const d = f.last ? Math.round((Date.now() - new Date(f.last + 'T12:00').getTime()) / 864e5) : null; return row(`${esc(n.icon)} <b>${esc(n.name)}</b> <span class="text-gray-400">· ${d ? d + ' gündür' : 'uzun süredir'} çalışmadın</span>`); }).join('');
             box.classList.toggle('hidden', !h);
-            box.innerHTML = h ? `<h3 class="text-sm font-bold mb-1">🧭 Harita seni izliyor</h3><div class="text-[11px] text-gray-500 mb-1">Yaptıklarına bakıp önerir. Hiçbirini kendi kendine uygulamaz.</div>${h}` : '';
+            const nSug = I.discover.length + I.split.length + I.synergy.length;
+            box.innerHTML = h ? `<details><summary class="cursor-pointer list-none flex items-center justify-between"><span class="text-sm font-bold">🧭 Harita seni izliyor</span><span class="text-[11px] text-gray-400">${nSug ? `<span class="text-emerald-300 font-bold">${nSug} öneri</span> haritada parlıyor · ` : ''}liste ▾</span></summary><div class="text-[11px] text-gray-500 mt-2 mb-1">Haritada parlayan 🌱 🌿 🔗 düğümlerine dokun. Hiçbir şey kendi kendine uygulanmaz.</div>${h}</details>` : '';
         }
 
-        document.getElementById('section-tree').addEventListener('click', async (e) => {
+        document.addEventListener('click', async (e) => {
             const b = e.target.closest('[data-ins]'); if (!b) return;
+            BR.sugOpen = null;
             const act = b.dataset.ins, arg = b.dataset.arg, memo = treeMemo(), nodes = tree().nodes;
             const logs = localState.actionLogs || [];
             if (act === 'discover') {
