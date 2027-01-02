@@ -12,7 +12,7 @@
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
     <link rel="icon" type="image/png" href="icon-192.png">
     <title>PersonaXP</title>
-    <link rel="stylesheet" href="tw.css?v=808330ae">
+    <link rel="stylesheet" href="tw.css?v=1a5485b0">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;700;800&display=swap" rel="stylesheet">
     <style>
         body { 
@@ -230,6 +230,10 @@
             /* Üst kısım: başlık camdan muaf, saat/çentik alanı koyu kalsın */
         html { background: #0b0d0f !important; }
         header, header[class*="bg-"] { background: transparent !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; box-shadow: none !important; border: 0 !important; }
+            #brain-wrap { transition: border-radius .4s; }
+        #brain-wrap.brain-full { position: fixed !important; inset: 0; z-index: 70; height: 100dvh !important; border-radius: 0; animation: brainIn .45s cubic-bezier(.34,1.56,.64,1); }
+        #brain-wrap.brain-full > .absolute.top-3 { top: calc(env(safe-area-inset-top) + 10px); }
+        @keyframes brainIn { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
     </style>
 </head>
 <body class="antialiased relative min-h-screen pb-12 select-none" data-tab="tasks">
@@ -1720,7 +1724,7 @@
             return pos;
         }
 
-        function renderOrganicTree() {
+        function renderOrganicTreeSvgOld() {
             const wrap = document.getElementById('tree-canvas');
             if (!wrap) return;
             const pos = layoutTree();
@@ -1915,22 +1919,270 @@
                 clearTimeout(svg._wt); svg._wt = setTimeout(renderOrganicTree, 200);
             };
         }
-        window.treeZoom = (f) => {
+        window.treeZoomOld = (f) => {
             if (!treeView) return;
             const cx = treeView.x + treeView.w / 2, cy = treeView.y + treeView.h / 2;
             const nw = Math.max(TREE_W / 6, Math.min(TREE_W * 1.3, treeView.w * f)), k = nw / treeView.w;
             treeView = { x: cx - treeView.w * k / 2, y: cy - treeView.h * k / 2, w: nw, h: treeView.h * k };
             renderOrganicTree();
         };
-        window.treeReset = () => { treeView = null; treeFull = null; renderOrganicTree(); };
+        window.treeResetOld = () => { treeView = null; treeFull = null; renderOrganicTree(); };
         // Sekme gizliyken boyut ölçülemez; sekme açılınca ve ekran dönünce yeniden çiz
-        document.getElementById('nav-tree').addEventListener('click', () => setTimeout(() => { treeView = null; renderOrganicTree(); }, 0));
-        window.addEventListener('resize', () => { if (!document.getElementById('section-tree')?.classList.contains('hidden')) renderOrganicTree(); });
+        document.getElementById('nav-tree').addEventListener('click', () => setTimeout(() => { BR.needFit = true; BR.w = 0; renderOrganicTree(); }, 0));
+        window.addEventListener('resize', () => { if (!document.getElementById('section-tree')?.classList.contains('hidden')) brainResize(); });
         function focusTreeNode(id) {
             const p = treeLayoutCache?.[id]; if (!p) return;
             const w = TREE_W / 2.2, h = (TREE_H - 40) / 2.2;
             treeView = { x: p.x - w / 2, y: p.y - h / 2, w, h };
         }
+
+        // ================== BEYİN: canlı, fiziksel yetenek ağı (Obsidian grafiği gibi) ==================
+        const BR = { nodes: new Map(), links: [], cam: { x: 0, y: 0, k: 1 }, camT: { x: 0, y: 0, k: 1 }, raf: 0, cv: null, ctx: null, w: 0, h: 0, dpr: 1, focus: null, fit: true };
+        const brEase = (a, b, t) => a + (b - a) * t;
+        function brainBuild() {
+            const want = new Map(), links = [];
+            const lvAll = calculateLevelDetails(localState.xp || 0).level;
+            want.set('__hub', { id: '__hub', kind: 'hub', r: 28, color: '#34d399', icon: '', label: `SEN · ${lvAll}`, lvl: lvAll });
+            const roots = nodesArr().filter(n => !n.parent);
+            roots.forEach((r, i) => {
+                const L = skillLevel(totalXp(r.id)).lvl, col = rootColor(r.id);
+                want.set(r.id, { id: r.id, kind: 'root', r: 17 + Math.min(9, L), color: col, icon: r.icon, label: `${r.name} ${L}`, lvl: L, collapsed: treeCollapsed.has(r.id), angle: i / roots.length * Math.PI * 2 });
+                links.push({ a: '__hub', b: r.id, len: 120 + Math.min(80, visibleLeaves(r.id).length * 6), kind: 'trunk', color: col });
+                for (const id of visibleLeaves(r.id)) {
+                    if (isMoreId(id)) {
+                        const mi = moreInfo(id);
+                        want.set(id, { id, kind: 'more', r: 9, color: col, icon: '', label: mi.expanded ? 'gizle' : `+${mi.hidden}`, parent: r.id });
+                    } else {
+                        const n = tree().nodes[id], x = totalXp(id), Lv = skillLevel(x).lvl, lit = x > 0;
+                        want.set(id, { id, kind: 'leaf', r: lit ? 8 + Math.min(10, Lv * 1.1) : 6, color: col, icon: n.icon, label: lit ? `${skillDisplayName(n, Lv)} · ${Lv}` : n.name, lvl: Lv, lit, tier: tierOf(Lv), faded: lit && skillFading(id), parent: r.id });
+                    }
+                    links.push({ a: r.id, b: id, len: 62 + Math.min(40, visibleLeaves(r.id).length * 2), kind: 'branch', color: col });
+                }
+            });
+            // pasif bağlantılar (yetenekten yeteneğe)
+            for (const n of nodesArr()) for (const l of (n.links || [])) if (want.has(n.id) && want.has(l.to) && n.id !== l.to) links.push({ a: n.id, b: l.to, len: 140, kind: 'passive', pct: l.pct, color: '#fbbf24' });
+            // var olanların konumunu koru, yenileri ebeveyninden doğsun, gidenler küçülerek kaybolsun
+            for (const [id, spec] of want) {
+                const old = BR.nodes.get(id);
+                if (old) { Object.assign(old, spec); old.dying = false; }
+                else {
+                    const par = BR.nodes.get(spec.parent) || (spec.kind === 'root' ? BR.nodes.get('__hub') : null);
+                    const a = spec.angle ?? Math.random() * Math.PI * 2;
+                    const bx = par ? par.x : (spec.kind === 'root' ? Math.cos(a) * 125 : 0), by = par ? par.y : (spec.kind === 'root' ? Math.sin(a) * 125 : 0);
+                    BR.nodes.set(id, { ...spec, x: bx + (Math.random() - .5) * 20, y: by + (Math.random() - .5) * 20, vx: 0, vy: 0, s: 0, a: 1, seed: Math.random() * 100 });
+                }
+            }
+            for (const [id, n] of BR.nodes) if (!want.has(id)) n.dying = true;
+            BR.links = links;
+            BR.focus = treeSelected && want.has(treeSelected) ? treeSelected : null;
+        }
+        function brainNeighbors(id) {
+            const set = new Set([id]);
+            for (const l of BR.links) { if (l.a === id) set.add(l.b); if (l.b === id) set.add(l.a); }
+            return set;
+        }
+        function brainStep(t) {
+            const arr = [...BR.nodes.values()];
+            for (let i = 0; i < arr.length; i++) {
+                const a = arr[i];
+                for (let j = i + 1; j < arr.length; j++) {
+                    const b = arr[j]; let dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy || 1;
+                    if (d2 > 90000) continue;
+                    const d = Math.sqrt(d2), min = a.r + b.r + 18;
+                    let f = 520 / d2 * (a.kind === 'hub' || b.kind === 'hub' ? 3 : a.kind === 'root' && b.kind === 'root' ? 6 : a.kind === 'root' || b.kind === 'root' ? 2 : 1);
+                    if (d < min) f += (min - d) * 0.06;
+                    dx /= d; dy /= d; a.vx -= dx * f; a.vy -= dy * f; b.vx += dx * f; b.vy += dy * f;
+                }
+            }
+            for (const l of BR.links) {
+                const a = BR.nodes.get(l.a), b = BR.nodes.get(l.b); if (!a || !b) continue;
+                const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1;
+                const k = l.kind === 'passive' ? 0.002 : 0.035, f = (d - l.len) * k;
+                a.vx += dx / d * f; a.vy += dy / d * f; b.vx -= dx / d * f; b.vy -= dy / d * f;
+            }
+            for (const n of arr) {
+                if (n.kind === 'hub') { n.x = 0; n.y = 0; n.vx = n.vy = 0; }
+                else if (n.pinned) { n.vx = n.vy = 0; }
+                else {
+                    // canlılık: her düğüm kendi ritminde hafifçe salınır
+                    n.vx += Math.sin(t * 0.0007 + n.seed) * 0.03 - n.x * 0.0009;
+                    n.vy += Math.cos(t * 0.0006 + n.seed * 1.3) * 0.03 - n.y * 0.0009;
+                    n.vx *= 0.84; n.vy *= 0.84; n.x += n.vx; n.y += n.vy;
+                }
+                n.s = brEase(n.s, n.dying ? 0 : 1, 0.12);
+                const inFocus = !BR.focusSet || BR.focusSet.has(n.id);
+                n.a = brEase(n.a, inFocus ? 1 : 0.16, 0.12);
+                if (n.dying && n.s < 0.03) BR.nodes.delete(n.id);
+            }
+        }
+        function brainDraw(t) {
+            const c = BR.ctx, cam = BR.cam; if (!c) return;
+            c.setTransform(BR.dpr, 0, 0, BR.dpr, 0, 0);
+            c.clearRect(0, 0, BR.w, BR.h);
+            c.save(); c.translate(BR.w / 2, BR.h / 2); c.scale(cam.k, cam.k); c.translate(-cam.x, -cam.y);
+            // bağlantılar
+            for (const l of BR.links) {
+                const a = BR.nodes.get(l.a), b = BR.nodes.get(l.b); if (!a || !b) continue;
+                const al = Math.min(a.a, b.a) * Math.min(a.s, b.s);
+                if (l.kind === 'passive' && !treeShowLinks && !(BR.focus && (l.a === BR.focus || l.b === BR.focus))) { c.globalAlpha = al * 0.12; }
+                else c.globalAlpha = al * (l.kind === 'passive' ? 0.75 : l.kind === 'trunk' ? 0.55 : 0.4);
+                const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, bend = l.kind === 'passive' ? 0.25 : 0.08;
+                const cx = mx - (b.y - a.y) * bend, cy = my + (b.x - a.x) * bend;
+                c.strokeStyle = l.color; c.lineWidth = (l.kind === 'trunk' ? 2.6 : l.kind === 'passive' ? 1.4 : 1.6) / Math.sqrt(cam.k);
+                c.setLineDash(l.kind === 'passive' ? [4, 5] : []);
+                c.beginPath(); c.moveTo(a.x, a.y); c.quadraticCurveTo(cx, cy, b.x, b.y); c.stroke();
+                // bağlantı boyunca akan ışık (canlı sinir hissi)
+                if (l.kind !== 'branch' || b.lit) {
+                    const sp = l.kind === 'passive' ? 0.00035 : 0.00022, u = ((t * sp + (a.seed + b.seed) * 0.1) % 1);
+                    const px = (1 - u) * (1 - u) * a.x + 2 * (1 - u) * u * cx + u * u * b.x, py = (1 - u) * (1 - u) * a.y + 2 * (1 - u) * u * cy + u * u * b.y;
+                    c.setLineDash([]); c.globalAlpha = al * 0.9; c.fillStyle = l.color;
+                    c.beginPath(); c.arc(px, py, (l.kind === 'trunk' ? 2.4 : 1.8) / Math.sqrt(cam.k), 0, Math.PI * 2); c.fill();
+                }
+            }
+            c.setLineDash([]);
+            // düğümler
+            const labelAll = cam.k > 0.7;
+            for (const n of BR.nodes.values()) {
+                const r = n.r * n.s * (n.id === BR.focus ? 1 + Math.sin(t * 0.004) * 0.06 : 1);
+                if (r < 0.5) continue;
+                c.globalAlpha = n.a * (n.faded ? 0.5 : 1) * (n.kind === 'leaf' && !n.lit ? 0.6 : 1);
+                if (n.kind === 'more') {
+                    c.strokeStyle = n.color; c.lineWidth = 1.2; c.setLineDash([3, 3]);
+                    c.beginPath(); c.arc(n.x, n.y, r, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
+                } else {
+                    const glow = n.kind === 'hub' || n.kind === 'root' || n.lit;
+                    if (glow) { c.shadowColor = n.color; c.shadowBlur = (n.kind === 'hub' ? 30 : 16) * (0.8 + Math.sin(t * 0.002 + n.seed) * 0.2); }
+                    const g = c.createRadialGradient(n.x - r * 0.35, n.y - r * 0.35, r * 0.1, n.x, n.y, r);
+                    g.addColorStop(0, n.kind === 'leaf' && !n.lit ? '#2a3338' : '#ffffff55'); g.addColorStop(0.25, n.kind === 'leaf' && !n.lit ? '#1b2226' : n.color); g.addColorStop(1, n.kind === 'leaf' && !n.lit ? '#13181b' : n.color + 'aa');
+                    c.fillStyle = n.kind === 'hub' ? '#0b1412' : g;
+                    c.beginPath(); c.arc(n.x, n.y, r, 0, Math.PI * 2); c.fill();
+                    c.shadowBlur = 0;
+                    if (n.kind === 'hub') { c.strokeStyle = n.color; c.lineWidth = 2.5; c.stroke(); }
+                    if (n.tier > 1) for (let k = 0; k < n.tier - 1; k++) { c.globalAlpha = n.a * (0.5 - k * 0.12); c.strokeStyle = n.color; c.lineWidth = 1; c.beginPath(); c.arc(n.x, n.y, r + 4 + k * 4, 0, Math.PI * 2); c.stroke(); }
+                    c.globalAlpha = n.a;
+                    if (n.icon) { c.font = `${Math.round(r * 1.05)}px system-ui, "Apple Color Emoji"`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(n.icon, n.x, n.y + 1); }
+                    if (n.kind === 'hub') { c.fillStyle = '#fff'; c.font = '700 15px Inter, system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(n.lvl), n.x, n.y + 1); }
+                }
+                // isimler
+                const show = n.kind === 'root' || n.kind === 'more' || n.kind === 'hub' || n.id === BR.focus || (BR.focusSet && BR.focusSet.has(n.id)) || (labelAll && n.lit);
+                if (show) {
+                    c.globalAlpha = n.a * (n.kind === 'leaf' && !n.lit ? 0.7 : 1);
+                    const fs = (n.kind === 'root' ? 12.5 : 11) / Math.max(0.75, Math.min(1.4, cam.k));
+                    c.font = `${n.kind === 'root' || n.id === BR.focus ? 700 : 500} ${fs}px Inter, system-ui`;
+                    c.textAlign = 'center'; c.textBaseline = 'top';
+                    const txt = n.kind === 'hub' ? 'SEN' : n.label;
+                    c.fillStyle = 'rgba(0,0,0,.55)'; c.fillText(txt, n.x + 0.8, n.y + r + 5.8);
+                    c.fillStyle = n.kind === 'root' ? n.color : '#e5e7eb'; c.fillText(txt, n.x, n.y + r + 5);
+                }
+            }
+            c.restore(); c.globalAlpha = 1;
+        }
+        function brainLoop(t) {
+            BR.raf = 0;
+            if (!BR.cv || !BR.cv.isConnected || BR.cv.offsetParent === null || document.hidden) return; // görünmüyorsa pil harcama
+            // boyut değiştiyse (sekme açıldı, tam ekran, ekran döndü) tuvali yeniden ölç
+            const pr = BR.cv.parentElement; if (pr && (Math.abs(pr.clientWidth - BR.w) > 1 || Math.abs(pr.clientHeight - BR.h) > 1)) { brainResize(); if (BR.needFit) { BR.needFit = false; brainFit(); BR.cam = { ...BR.camT }; BR.autoFit = t + 2000; } }
+            if (BR.autoFit && t < BR.autoFit && !BR.touched && !BR.focus && (BR.fc = (BR.fc || 0) + 1) % 8 === 0) brainFit(); // açılışta ağ yerleşirken ortala
+            const cam = BR.cam, T = BR.camT;
+            cam.x = brEase(cam.x, T.x, 0.1); cam.y = brEase(cam.y, T.y, 0.1); cam.k = brEase(cam.k, T.k, 0.1);
+            BR.focusSet = BR.focus ? brainNeighbors(BR.focus) : null;
+            brainStep(t); brainDraw(t);
+            BR.raf = requestAnimationFrame(brainLoop);
+        }
+        function brainKick() { if (!BR.raf) BR.raf = requestAnimationFrame(brainLoop); }
+        function brainResize() {
+            if (!BR.cv) return;
+            const r = BR.cv.parentElement.getBoundingClientRect();
+            BR.w = r.width; BR.h = r.height; BR.dpr = Math.min(2, window.devicePixelRatio || 1);
+            BR.cv.width = BR.w * BR.dpr; BR.cv.height = BR.h * BR.dpr; BR.cv.style.width = BR.w + 'px'; BR.cv.style.height = BR.h + 'px';
+            brainKick();
+        }
+        function brainFit() {
+            const arr = [...BR.nodes.values()].filter(n => !n.dying); if (!arr.length || !BR.w) return;
+            let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+            for (const n of arr) { x0 = Math.min(x0, n.x - n.r - 30); x1 = Math.max(x1, n.x + n.r + 30); y0 = Math.min(y0, n.y - n.r - 20); y1 = Math.max(y1, n.y + n.r + 34); }
+            const k = Math.max(0.35, Math.min(1.6, Math.min(BR.w / (x1 - x0), BR.h / (y1 - y0))));
+            BR.camT = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, k };
+        }
+        function brainWorld(cx, cy) { const r = BR.cv.getBoundingClientRect(); return { x: (cx - r.left - BR.w / 2) / BR.cam.k + BR.cam.x, y: (cy - r.top - BR.h / 2) / BR.cam.k + BR.cam.y }; }
+        function brainHit(cx, cy) {
+            const p = brainWorld(cx, cy); let best = null, bd = Infinity;
+            for (const n of BR.nodes.values()) { if (n.dying) continue; const d = Math.hypot(n.x - p.x, n.y - p.y); if (d < n.r + 10 / BR.cam.k && d < bd) { best = n; bd = d; } }
+            return best;
+        }
+        function brainInit() {
+            const host = document.getElementById('tree-canvas'); if (!host) return;
+            if (!BR.cv || !BR.cv.isConnected) {
+                host.innerHTML = ''; BR.cv = document.createElement('canvas'); BR.cv.style.display = 'block'; host.appendChild(BR.cv);
+                BR.ctx = BR.cv.getContext('2d'); BR.fit = true;
+                const pts = new Map(); let down = null, moved = false, drag = null, pinch = null;
+                BR.cv.onpointerdown = (e) => {
+                    BR.touched = true;
+                    BR.cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+                    if (pts.size === 1) { down = { x: e.clientX, y: e.clientY, cam: { ...BR.camT }, node: brainHit(e.clientX, e.clientY), t: Date.now() }; moved = false; drag = null; }
+                    else if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), k: BR.camT.k }; drag = null; if (down?.node) down.node.pinned = false; }
+                    brainKick();
+                };
+                BR.cv.onpointermove = (e) => {
+                    if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+                    if (pts.size === 2 && pinch) { const [a, b] = [...pts.values()]; BR.camT.k = BR.cam.k = Math.max(0.3, Math.min(3, pinch.k * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d)); moved = true; return; }
+                    if (!down) return;
+                    const dx = e.clientX - down.x, dy = e.clientY - down.y;
+                    if (!moved && Math.hypot(dx, dy) > 6) { moved = true; if (down.node && down.node.kind !== 'hub') { drag = down.node; drag.pinned = true; } }
+                    if (!moved) return;
+                    if (drag) { const p = brainWorld(e.clientX, e.clientY); drag.x = p.x; drag.y = p.y; }
+                    else { BR.camT.x = BR.cam.x = down.cam.x - dx / BR.cam.k; BR.camT.y = BR.cam.y = down.cam.y - dy / BR.cam.k; }
+                };
+                const up = (e) => {
+                    pts.delete(e.pointerId); if (pts.size < 2) pinch = null;
+                    if (drag) { drag.pinned = false; drag.vx = drag.vy = 0; drag = null; }
+                    if (pts.size === 0 && down && !moved) {
+                        const n = down.node;
+                        if (!n) { if (treeSelected) { treeSelected = null; brainBuild(); renderNodeInfo(); } }
+                        else if (n.kind === 'hub') brainFit();
+                        else {
+                            window.selectTreeNode(n.id);
+                            if (n.kind !== 'more') BR.camT = { x: n.x, y: n.y, k: Math.max(BR.camT.k, 1.15) };
+                        }
+                    }
+                    if (pts.size === 0) down = null;
+                };
+                BR.cv.onpointerup = up; BR.cv.onpointercancel = up;
+                BR.cv.onwheel = (e) => {
+                    e.preventDefault(); BR.touched = true;
+                    if (!e.ctrlKey && !e.metaKey) { BR.camT.x += e.deltaX / BR.cam.k; BR.camT.y += e.deltaY / BR.cam.k; }
+                    else { const f = Math.exp(-Math.max(-0.5, Math.min(0.5, e.deltaY * 0.01))); BR.camT.k = Math.max(0.3, Math.min(3, BR.camT.k * f)); }
+                    brainKick();
+                };
+                requestAnimationFrame(() => brainResize());
+            }
+        }
+        function brainInfoSync() {
+            const bi = document.getElementById('brain-info'), w = document.getElementById('brain-wrap'); if (!bi || !w) return;
+            const show = w.classList.contains('brain-full') && treeSelected && !isMoreId(treeSelected);
+            bi.classList.toggle('hidden', !show);
+            document.getElementById('brain-hint')?.classList.toggle('hidden', !!show);
+            if (show) { const src = document.getElementById('tree-node-info'); bi.innerHTML = src ? src.innerHTML : ''; }
+        }
+        function renderOrganicTree() {
+            brainInit(); brainBuild(); setTimeout(brainInfoSync, 0);
+            if (BR.fit) { BR.fit = false; for (let i = 0; i < 150; i++) brainStep(i * 16); BR.needFit = true; }
+            brainKick();
+        }
+        window.treeZoom = (f) => { BR.camT.k = Math.max(0.3, Math.min(3, BR.camT.k / f)); brainKick(); };
+        window.treeReset = () => { treeSelected = null; brainBuild(); brainFit(); renderNodeInfo(); brainKick(); };
+        window.brainFull = () => {
+            const w = document.getElementById('brain-wrap'); if (!w) return;
+            const on = !w.classList.contains('brain-full');
+            // cam efektli kartlar "fixed" konumu bozar: tam ekranda haritayı sayfanın en üstüne taşı, çıkınca yerine koy
+            if (on) { BR.home = w.parentElement; BR.next = w.nextSibling; document.body.appendChild(w); }
+            else if (BR.home) BR.home.insertBefore(w, BR.next);
+            w.classList.toggle('brain-full', on);
+            document.getElementById('brain-full-btn').textContent = on ? '✕' : '⛶';
+            document.body.style.overflow = on ? 'hidden' : '';
+            BR.needFit = true; BR.touched = false; brainKick(); brainInfoSync();
+            playSynthSound('click');
+        };
 
         function renderSkillTree() {
             if (!tree()) return;
@@ -1939,17 +2191,19 @@
             if (!overview) return;
             if (!document.getElementById('tree-canvas')) {
                 overview.innerHTML = `
-                    <div class="relative bg-[#050a08] border border-[#00ff9f]/15 rounded overflow-hidden" style="height:480px">
-                        <div id="tree-canvas" style="width:100%;height:100%"></div>
-                        <div class="absolute top-2 right-2 flex flex-col gap-1">
-                            <button onclick="window.treeZoom(1/1.4)" class="w-8 h-8 bg-[#0a1814] border border-[#00ff9f]/40 text-[#00ff9f] rounded font-bold" aria-label="Yakınlaştır">＋</button>
-                            <button onclick="window.treeZoom(1.4)" class="w-8 h-8 bg-[#0a1814] border border-[#00ff9f]/40 text-[#00ff9f] rounded font-bold" aria-label="Uzaklaştır">－</button>
-                            <button onclick="window.treeReset()" class="w-8 h-8 bg-[#0a1814] border border-[#00ff9f]/40 text-[#00ff9f] rounded text-xs" aria-label="Tümünü göster">⟲</button>
-                            <button id="tree-links-btn" onclick="window.toggleTreeLinks()" class="w-8 h-8 bg-[#0a1814] border border-[#00ff9f]/40 text-[#00ff9f] rounded text-sm" aria-label="Tüm bağlantıları göster" title="Tüm pasif bağlantıları göster">🔗</button>
+                    <div id="brain-wrap" class="relative rounded-2xl overflow-hidden" style="height:min(68vh,620px);background:radial-gradient(120% 90% at 50% 40%,#0f1a1d 0%,#07090b 70%)">
+                        <div id="tree-canvas" style="width:100%;height:100%;touch-action:none"></div>
+                        <div class="absolute top-3 right-3 flex flex-col gap-1.5">
+                            <button id="brain-full-btn" onclick="window.brainFull()" class="w-9 h-9 rounded-full bg-white/10 backdrop-blur text-white text-[15px]" aria-label="Tam ekran">⛶</button>
+                            <button onclick="window.treeZoom(1/1.35)" class="w-9 h-9 rounded-full bg-white/10 backdrop-blur text-white font-bold" aria-label="Yakınlaştır">＋</button>
+                            <button onclick="window.treeZoom(1.35)" class="w-9 h-9 rounded-full bg-white/10 backdrop-blur text-white font-bold" aria-label="Uzaklaştır">－</button>
+                            <button onclick="window.treeReset()" class="w-9 h-9 rounded-full bg-white/10 backdrop-blur text-white text-xs" aria-label="Tümünü göster">⟲</button>
+                            <button id="tree-links-btn" onclick="window.toggleTreeLinks()" class="w-9 h-9 rounded-full bg-white/10 backdrop-blur text-white text-sm" aria-label="Tüm bağlantılar">🔗</button>
                         </div>
+                        <div id="brain-info" class="absolute left-3 right-3 bottom-3 rounded-2xl p-3 hidden" style="background:rgba(20,26,30,.82);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,.08);max-height:45%;overflow:auto"></div>
+                        <div id="brain-hint" class="absolute left-3 bottom-3 text-[11px] text-white/50 pointer-events-none">Sürükle · sıkıştır · bir yeteneği tut ve çek · alana dokun: aç/kapat</div>
                     </div>
-                    <div class="text-[9px] text-gray-500 font-mono mt-1">Ortada sen · halkada alanların · dışta yetenekler · <span class=\"text-amber-400\">┅ pasif katkı</span><br>Kaydır · Sıkıştır ya da ＋/－ · Dokun: detay · <b>+N</b>: keşfedilmemişleri aç · 🔗: tüm bağlantılar</div>
-                    <button onclick="window.addRootBranch()" class="w-full mt-2 border border-dashed border-[#00ff9f]/30 text-[#00ff9f]/70 hover:text-[#00ff9f] rounded p-2 text-xs font-bold">＋ YENİ ANA DAL</button>`;
+                    <button onclick="window.addRootBranch()" class="w-full mt-2 border border-dashed border-[#00ff9f]/30 text-[#00ff9f]/70 hover:text-[#00ff9f] rounded-xl p-2 text-xs font-bold">＋ Yeni ana dal</button>`;
             }
             renderOrganicTree();
             renderNodeInfo();
