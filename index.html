@@ -12,7 +12,7 @@
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
     <link rel="icon" type="image/png" href="icon-192.png">
     <title>PersonaXP</title>
-    <link rel="stylesheet" href="tw.css?v=1a5485b0">
+    <link rel="stylesheet" href="tw.css?v=5708347b">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;700;800&display=swap" rel="stylesheet">
     <style>
         body { 
@@ -234,6 +234,12 @@
         #brain-wrap.brain-full { position: fixed !important; inset: 0; z-index: 70; height: 100dvh !important; border-radius: 0; animation: brainIn .45s cubic-bezier(.34,1.56,.64,1); }
         #brain-wrap.brain-full > .absolute.top-3 { top: calc(env(safe-area-inset-top) + 10px); }
         @keyframes brainIn { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+            #telkin:not(.hidden) { display: flex; animation: tkIn 1s ease; }
+        @keyframes tkIn { from { opacity: 0; } to { opacity: 1; } }
+        .tk-line { opacity: 0; transform: translateY(8px); filter: blur(6px); transition: opacity 1.2s ease, transform 1.2s ease, filter 1.2s ease; }
+        .tk-line.on { opacity: 1; transform: none; filter: none; }
+        #tk-name { animation: tkName 2.2s ease; }
+        @keyframes tkName { from { opacity: 0; letter-spacing: .3em; filter: blur(8px); } to { opacity: 1; letter-spacing: -0.02em; filter: none; } }
     </style>
 </head>
 <body class="antialiased relative min-h-screen pb-12 select-none" data-tab="tasks">
@@ -343,6 +349,7 @@
         
         <div id="left-col" class="md:col-span-5 space-y-6">
             <div id="profile-settings" class="md:hidden bg-[#07110e] rounded overflow-hidden">
+                <button onclick="window.openTelkin()" class="ps-row">📜 <span>Telkin (sabah / akşam)</span><b>›</b></button>
                 <button onclick="window.openShop()" class="ps-row">🎁 <span>Ödül dükkânı</span><b>›</b></button>
                 <button onclick="document.getElementById('debrief-btn').click()" class="ps-row">📊 <span>Haftalık karne</span><b>›</b></button>
                 <button onclick="window.openMonthlyReport()" class="ps-row">📅 <span>Aylık karne</span><b>›</b></button>
@@ -1021,6 +1028,20 @@
                 <span class="text-[10px] text-gray-400 font-bold uppercase tracking-wider block mb-2">Otomatik günlük yedekler (bu cihaz)</span>
                 <div id="vault-snapshots-list" class="space-y-1.5"></div>
             </div>
+        </div>
+    </div>
+
+    <div id="telkin" class="fixed inset-0 z-[90] hidden flex-col items-center justify-center text-center px-7" style="background:radial-gradient(120% 80% at 50% 20%,#15302a 0%,#0a1213 55%,#050708 100%)">
+        <div class="absolute top-0 left-0 right-0 flex justify-between px-4" style="padding-top:calc(env(safe-area-inset-top) + 12px)">
+            <button id="tk-voice" class="px-3 py-1.5 rounded-full bg-white/10 text-white/80 text-[12px]">🔊 Sesli oku</button>
+            <button id="tk-edit" class="px-3 py-1.5 rounded-full bg-white/10 text-white/60 text-[12px]">✍️ Düzenle</button>
+        </div>
+        <div id="tk-kicker" class="text-[12px] tracking-[0.3em] text-emerald-300/80 font-semibold mb-3"></div>
+        <div id="tk-name" class="text-[44px] font-extrabold text-white leading-none mb-7" style="letter-spacing:-0.02em">Alparslan</div>
+        <div id="tk-lines" class="space-y-3 max-w-md text-[18px] leading-relaxed text-white/90 font-medium overflow-y-auto" style="max-height:58vh"></div>
+        <div class="absolute left-0 right-0 px-6" style="bottom:calc(env(safe-area-inset-bottom) + 18px)">
+            <div id="tk-tap" class="text-[11px] text-white/40 mb-3">Yavaşça oku, her cümleyi içinden tekrar et · dokun: hızlandır</div>
+            <button id="tk-done" class="w-full max-w-md py-3.5 rounded-full bg-emerald-400 text-black font-extrabold text-[15px] opacity-0 pointer-events-none" style="transition:opacity .8s">Okudum. Ben Alparslan'ım.</button>
         </div>
     </div>
 
@@ -3723,6 +3744,93 @@
         }
         document.getElementById('xpc-tabs').addEventListener('click', e => { const b = e.target.closest('[data-xpc]'); if (b) { xpcMode = b.dataset.xpc; renderXpChart(); } });
         window.addEventListener('resize', () => renderXpChart());
+
+        // ================== TELKİN: sabah ilk açılışta ve akşam ==================
+        var TK_MORNING = `Bugün yeni bir gün ve ben yeniden başlıyorum.
+Benim adım Alparslan. Bu isim bir yük değil, taşımaya layık olduğum bir sancak.
+Alp; yiğit, dürüst ve sözünün eri demektir. Ben sözümü tutarım, önce kendime.
+Arslan; korkuyu tanıyan ama ona boyun eğmeyen yürektir. Korkarım, yine de yürürüm.
+Bugün yapacağımı söylediğim işi yapacağım. Bahaneye değil, eyleme inanırım.
+Her tekrar beni inşa eder. Küçük adımlar büyük bir insanı kurar.
+Başkalarıyla değil, dünkü Alparslan'la yarışırım ve onu geçerim.
+Bedenim güçlü, zihnim berrak. İrademe ben hükmederim.
+Zorluk geldiğinde geri çekilmem; zorluk, büyümemin kapısıdır.
+Öğrenirim, üretirim, paylaşırım. Emeğim değer yaratır.
+İnsanlara saygı ve cömertlikle yaklaşırım. Güvenim gürültüden değil, tutarlılıktan gelir.
+Bu günü boşa harcamayacağım, çünkü bu gün bir daha gelmeyecek.
+Kendime güveniyorum, çünkü bu güveni her gün eylemlerimle kazanıyorum.
+Ben Alparslan'ım. Ve bugün bu ismin hakkını vereceğim.`;
+        var TK_EVENING = `Gün bitiyor ve ben bugünü yaşadım.
+Yaptıklarım için kendime teşekkür ederim. Küçük de olsa her adım sayılır.
+Eksik kalanlar beni küçültmez; onlar yarın için bir görevdir, bir utanç değil.
+Bugün bir şey öğrendim, bir şey denedim, bir an güçlü durdum.
+Hatalarımı affederim, ama onlardan ders almadan geçmem.
+Zihnimi bugünün yükünden boşaltırım. Dinlenmeyi hak ettim.
+Uyurken bedenim onarılır, zihnim güçlenir.
+Yarın uyandığımda bir adım daha ileride olacağım.
+Ben Alparslan'ım: yiğit, sabırlı ve kararlı.
+Yarın da sözümü tutacağım.`;
+        let tkMode = 'morning', tkTimers = [], tkVoice = false;
+        function tkState() { return (localState.telkin ||= { lastMorning: null, lastEvening: null, morning: null, evening: null }); }
+        function tkText(mode) { const t = tkState(); return (mode === 'evening' ? (t.evening || TK_EVENING) : (t.morning || TK_MORNING)).split('\n').map(x => x.trim()).filter(Boolean); }
+        function tkSpeak(lines) {
+            try { speechSynthesis.cancel(); if (!tkVoice) return;
+                const v = speechSynthesis.getVoices().find(v => /tr/i.test(v.lang));
+                lines.forEach(l => { const u = new SpeechSynthesisUtterance(l); u.lang = 'tr-TR'; u.rate = 0.88; u.pitch = 0.95; if (v) u.voice = v; speechSynthesis.speak(u); });
+            } catch (e) {}
+        }
+        function openTelkin(mode) {
+            tkMode = mode || (new Date().getHours() >= 18 || new Date().getHours() < 4 ? 'evening' : 'morning');
+            const el = document.getElementById('telkin'), box = document.getElementById('tk-lines'), lines = tkText(tkMode);
+            document.getElementById('tk-kicker').textContent = tkMode === 'evening' ? 'AKŞAM TELKİNİ' : 'SABAH TELKİNİ';
+            const nm = document.getElementById('tk-name'); nm.style.animation = 'none'; void nm.offsetWidth; nm.style.animation = '';
+            box.innerHTML = lines.map(l => `<p class="tk-line">${esc(l)}</p>`).join('');
+            const done = document.getElementById('tk-done'); done.style.opacity = 0; done.style.pointerEvents = 'none';
+            el.classList.remove('hidden'); document.body.style.overflow = 'hidden';
+            tkTimers.forEach(clearTimeout); tkTimers = [];
+            const ps = [...box.children];
+            ps.forEach((p, i) => tkTimers.push(setTimeout(() => { p.classList.add('on'); p.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 1800 + i * 2600)));
+            tkTimers.push(setTimeout(() => { done.style.opacity = 1; done.style.pointerEvents = 'auto'; }, 1800 + ps.length * 2600));
+            tkSpeak(lines);
+        }
+        window.openTelkin = () => openTelkin();
+        function tkShowAll() {
+            tkTimers.forEach(clearTimeout); tkTimers = [];
+            document.querySelectorAll('#tk-lines .tk-line').forEach(p => p.classList.add('on'));
+            const done = document.getElementById('tk-done'); done.style.opacity = 1; done.style.pointerEvents = 'auto';
+        }
+        document.getElementById('tk-lines').onclick = tkShowAll;
+        document.getElementById('tk-voice').onclick = (e) => { e.stopPropagation(); tkVoice = !tkVoice; e.target.textContent = tkVoice ? '🔇 Sesi kapat' : '🔊 Sesli oku'; tkSpeak(tkVoice ? tkText(tkMode) : []); };
+        document.getElementById('tk-edit').onclick = async (e) => {
+            e.stopPropagation();
+            const cur = tkText(tkMode).join('\n');
+            const v = prompt(`${tkMode === 'evening' ? 'Akşam' : 'Sabah'} telkinini düzenle. Her cümle ayrı satırda olsun. Boş bırakırsan varsayılana döner.`, cur);
+            if (v === null) return;
+            tkState()[tkMode] = v.trim() ? v : null;
+            await securePersistVault(); openTelkin(tkMode);
+        };
+        document.getElementById('tk-done').onclick = async () => {
+            try { speechSynthesis.cancel(); } catch (e) {}
+            const t = tkState(), today = getTodayStr(), key = tkMode === 'evening' ? 'lastEvening' : 'lastMorning';
+            const first = t[key] !== today; t[key] = today;
+            document.getElementById('telkin').classList.add('hidden'); document.body.style.overflow = '';
+            if (first) {
+                localState.xp = (localState.xp || 0) + 5;
+                recordActionLog(`📜 ${tkMode === 'evening' ? 'Akşam' : 'Sabah'} telkini okundu`, 5, 'MNT');
+                triggerAlert(tkMode === 'evening' ? '🌙 İyi dinlen, Alparslan. +5 XP' : '☀️ Haydi Alparslan, gün senin. +5 XP');
+                updateDashboardUI();
+            }
+            await securePersistVault();
+        };
+        // Sabah (04–14) günün ilk açılışında, akşam (20:00 sonrası) o akşamın ilk açılışında kendiliğinden gelir
+        function tkAuto() {
+            if (!document.getElementById('telkin')?.classList.contains('hidden')) return;
+            const h = new Date().getHours(), t = tkState(), today = getTodayStr();
+            if (h >= 4 && h < 14 && t.lastMorning !== today) openTelkin('morning');
+            else if ((h >= 20) && t.lastEvening !== today) openTelkin('evening');
+        }
+        setTimeout(tkAuto, 2200);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(tkAuto, 800); });
 
         // ================== GÜNÜN SÖZÜ + seni çağıran kısa hatırlatmalar ==================
         var SPARK = [
