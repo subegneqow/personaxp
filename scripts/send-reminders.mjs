@@ -96,6 +96,18 @@ for (const doc of snap.docs) {
             }
         }
     }
+    // Takvim planları: "X dk önce hatırlat" seçilmişse, vakti geldiğinde (15 dk'lık çalışma aralığıyla) bir kez
+    for (const pl of (st.plans || [])) {
+        if (pl.remind === null || pl.remind === undefined || pl.date !== now.date) continue;
+        const [h, m] = String(pl.start).split(":").map(Number), at = h * 60 + m - Number(pl.remind), key = "plan:" + pl.id;
+        if (now.min < at || now.min > h * 60 + m + 30 || lastSent[key]) continue;
+        lastSent[key] = now.date;
+        const title = `${pl.icon || "📌"} ${pl.title} ${Number(pl.remind) ? `${pl.remind} dk sonra` : "şimdi"}`;
+        const body = `${pl.start}–${pl.end || ""}`.replace(/–$/, "");
+        console.log(`${doc.ref.path} plan: ${title}`);
+        if (!DRY) { const res = await fcm.sendEachForMulticast({ tokens, data: { title, body, tag: "personaxp-" + key, link: "https://subegneqow.github.io/personaxp/" }, webpush: { headers: { Urgency: "high", TTL: "3600" } } }); sent += res.successCount; }
+    }
+    for (const k of Object.keys(lastSent)) if (k.startsWith("plan:") && lastSent[k] < now.date) delete lastSent[k]; // eski plan kayıtlarını temizle
     // 21:30'dan sonra: o gün hiç muhasebe kaydı yoksa "bugün ne harcadın?" (günde bir kez)
     const moneyDays = st.money?.logDays || [];
     if (st.money?.reminder !== false && now.min >= 21 * 60 + 30 && lastSent.money !== now.date && !moneyDays.includes(now.date)) {

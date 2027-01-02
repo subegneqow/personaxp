@@ -12,7 +12,7 @@
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
     <link rel="icon" type="image/png" href="icon-192.png">
     <title>PersonaXP</title>
-    <link rel="stylesheet" href="tw.css?v=b397ab24">
+    <link rel="stylesheet" href="tw.css?v=808330ae">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;700;800&display=swap" rel="stylesheet">
     <style>
         body { 
@@ -693,6 +693,7 @@
                                 <button id="cal-next-btn" class="w-8 h-8 text-[#00ff9f] text-sm font-bold rounded-full hover:bg-[#00ff9f]/10" aria-label="Sonraki">▶</button>
                                 <span id="current-month-display" class="text-sm sm:text-base font-bold text-white ml-1">KASIM 2026</span>
                             </div>
+                            <button onclick="window.openPlanModal(null)" class="px-3 h-8 rounded-full bg-[#00ff9f] text-black text-xs font-extrabold">＋ Plan</button>
                             <div class="flex bg-[#050a08] border border-[#00ff9f]/20 rounded-full p-0.5 text-xs font-bold">
                                 <button data-calview="month" class="cal-view-btn px-3 h-7 rounded-full">Ay</button>
                                 <button data-calview="week" class="cal-view-btn px-3 h-7 rounded-full">Hafta</button>
@@ -1016,6 +1017,29 @@
                 <span class="text-[10px] text-gray-400 font-bold uppercase tracking-wider block mb-2">Otomatik günlük yedekler (bu cihaz)</span>
                 <div id="vault-snapshots-list" class="space-y-1.5"></div>
             </div>
+        </div>
+    </div>
+
+    <div id="plan-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-3 hidden">
+        <div class="bg-[#07110e] border border-white/10 rounded-2xl max-w-md w-full p-4 space-y-3">
+            <div class="flex justify-between items-center"><h3 id="pl-title-h" class="text-sm font-bold">Yeni plan</h3><button onclick="document.getElementById('plan-modal').classList.add('hidden')" class="text-gray-400 text-lg" aria-label="Kapat">✕</button></div>
+            <div id="pl-quick" class="flex flex-wrap gap-1.5"></div>
+            <input id="pl-title" placeholder="Ne var? (örn. İş, Randevu)" class="w-full bg-[#050a08] border border-white/10 text-white rounded-lg p-2.5 text-[15px]">
+            <div class="grid grid-cols-3 gap-2">
+                <label class="text-[11px] text-gray-400">Gün<input id="pl-date" type="date" class="w-full mt-1 bg-[#050a08] border border-white/10 text-white rounded-lg p-2 text-[13px]"></label>
+                <label class="text-[11px] text-gray-400">Başlangıç<input id="pl-start" type="time" class="w-full mt-1 bg-[#050a08] border border-white/10 text-white rounded-lg p-2 text-[13px]"></label>
+                <label class="text-[11px] text-gray-400">Bitiş<input id="pl-end" type="time" class="w-full mt-1 bg-[#050a08] border border-white/10 text-white rounded-lg p-2 text-[13px]"></label>
+            </div>
+            <div>
+                <div class="text-[11px] text-gray-400 mb-1">🔔 Hatırlat</div>
+                <div id="pl-remind" class="flex flex-wrap gap-1.5"></div>
+            </div>
+            <label class="flex items-center gap-2 text-[12px] text-gray-300"><input id="pl-repeat" type="checkbox"> Her hafta aynı gün tekrarla (4 hafta)</label>
+            <div class="flex gap-2">
+                <button id="pl-save" class="flex-1 py-2.5 rounded-full bg-[#00ff9f] text-black font-extrabold text-[14px]">Kaydet</button>
+                <button id="pl-del" class="px-4 py-2.5 rounded-full bg-red-500/15 text-red-300 font-bold text-[13px] hidden">Sil</button>
+            </div>
+            <div class="text-[10px] text-gray-500">Planlar XP vermez; gününü görmek içindir. Bildirim için Hatırlatmalar açık olmalı (birkaç dakika gecikebilir).</div>
         </div>
     </div>
 
@@ -3866,6 +3890,13 @@
                     color: CAT_COLORS[l.cat] || '#94a3b8', xp: l.xp
                 });
             }
+            // Planlar (iş, randevu…): XP'siz, süreli bloklar
+            for (const p of (localState.plans || [])) {
+                if (p.date !== dateStr) continue;
+                const [sh, sm] = p.start.split(':').map(Number), [eh, em] = (p.end || p.start).split(':').map(Number);
+                const min = sh * 60 + sm; let end = eh * 60 + em; if (end <= min) end = min + 60;
+                ev.push({ title: `${p.icon || '📌'} ${p.title}`, time: `${p.start}–${p.end}`, min, dur: end - min, color: '#64748b', xp: 0, plan: p.id });
+            }
             ev.sort((a, b) => (a.min ?? -1) - (b.min ?? -1));
             const allDay = (localState.deadlines || []).filter(d => d.date === dateStr).map(d => ({ title: '🎯 ' + d.title, color: '#ef4444', allDay: true }));
             return { timed: ev.filter(e => e.min !== null), untimed: ev.filter(e => e.min === null), allDay, note: !!(localState.dayNotes || {})[dateStr] };
@@ -3933,10 +3964,10 @@
                 if (e.min >= clusterEnd && cluster.length) flush();
                 let lane = lanesEnd.findIndex(end => end <= e.min);
                 if (lane === -1) { lane = lanesEnd.length; lanesEnd.push(0); }
-                lanesEnd[lane] = e.min + DUR;
+                lanesEnd[lane] = e.min + (e.dur || DUR);
                 e.lane = lane;
                 cluster.push(e);
-                clusterEnd = Math.max(clusterEnd, e.min + DUR);
+                clusterEnd = Math.max(clusterEnd, e.min + (e.dur || DUR));
             }
             flush();
             return events;
@@ -3954,7 +3985,7 @@
 
             const data = days.map(d => ({ d, ds: toLocalDateStr(d), ev: dayEvents(toLocalDateStr(d)) }));
             let minH = 7, maxH = 23;
-            data.forEach(x => x.ev.timed.forEach(e => { minH = Math.min(minH, Math.floor(e.min / 60)); maxH = Math.max(maxH, Math.ceil((e.min + 30) / 60)); }));
+            data.forEach(x => x.ev.timed.forEach(e => { minH = Math.min(minH, Math.floor(e.min / 60)); maxH = Math.max(maxH, Math.ceil((e.min + (e.dur || 30)) / 60)); }));
             maxH = Math.min(24, maxH);
             const hours = Array.from({ length: maxH - minH }, (_, i) => minH + i);
             const cols = `44px repeat(${nDays}, minmax(0,1fr))`;
@@ -3981,8 +4012,9 @@
                         const blocks = evs.map(e => {
                             const top = (e.min - minH * 60) / 60 * HOUR_H;
                             const w = 100 / e.lanes;
-                            return `<div class="cal-block" style="--c:${e.color};top:${top}px;height:${HOUR_H / 2 - 2}px;left:calc(${e.lane * w}% + 1px);width:calc(${w}% - 3px)" title="${esc(e.time + ' ' + e.title + ' +' + e.xp + ' XP')}">
-                                <span class="font-bold">${esc(e.title)}</span>${nDays <= 3 ? ` <span class="opacity-75">${e.time} · +${e.xp} XP</span>` : ''}
+                            const h = e.plan ? Math.max(HOUR_H / 2, e.dur / 60 * HOUR_H) - 2 : HOUR_H / 2 - 2;
+                            return `<div class="cal-block${e.plan ? ' cal-plan' : ''}" ${e.plan ? `data-plan="${e.plan}"` : ''} style="--c:${e.color};top:${top}px;height:${h}px;left:calc(${e.lane * w}% + 1px);width:calc(${w}% - 3px)${e.plan ? ';white-space:normal' : ''}" title="${esc(e.time + ' ' + e.title)}">
+                                <span class="font-bold">${esc(e.title)}</span>${nDays <= 3 ? ` <span class="opacity-75">${e.time}${e.plan ? '' : ' · +' + e.xp + ' XP'}</span>` : ''}
                             </div>`;
                         }).join('');
                         const nowLine = x.ds === todayStr && nowMin >= minH * 60 && nowMin <= maxH * 60
@@ -3994,18 +4026,90 @@
                     }).join('')}
                 </div>
             </div>`;
+            // Gün görünümünde üstte haftanın günleri dizili
+            let strip = '';
+            if (nDays === 1) {
+                const mon = addDays(first, -((first.getDay() + 6) % 7));
+                strip = `<div class="grid grid-cols-7 gap-1 pb-2 mb-1 border-b border-[#00ff9f]/10">${Array.from({ length: 7 }, (_, i) => { const d = addDays(mon, i), ds = toLocalDateStr(d), ev = dayEvents(ds), n = ev.timed.length + ev.untimed.length;
+                    return `<button data-strip="${ds}" class="flex flex-col items-center py-1.5 rounded-xl ${ds === toLocalDateStr(first) ? 'bg-[#00ff9f] text-black' : ds === todayStr ? 'text-[#00ff9f]' : 'text-gray-300'}">
+                        <span class="text-[10px] font-semibold opacity-80">${DAY_SHORT[d.getDay()]}</span><span class="text-[16px] font-bold leading-tight">${d.getDate()}</span>
+                        <span class="flex gap-0.5 h-1.5 mt-0.5">${n ? '<span class="w-1 h-1 rounded-full ' + (ds === toLocalDateStr(first) ? 'bg-black/60' : 'bg-[#00ff9f]') + '"></span>' : ''}${ev.timed.some(e => e.plan) ? '<span class="w-1 h-1 rounded-full bg-slate-400"></span>' : ''}</span></button>`; }).join('')}</div>`;
+            }
             const box = document.getElementById('cal-time-view');
-            box.innerHTML = header + allDayRow + body;
+            box.innerHTML = strip + (nDays === 1 ? allDayRow + body : header + allDayRow + body);
+            box.querySelectorAll('[data-strip]').forEach(b => b.onclick = () => { selectedCalendarDateStr = b.dataset.strip; calViewingDate = new Date(b.dataset.strip + 'T12:00:00'); playSynthSound('click'); renderCalendar(); });
             box.querySelectorAll('.cal-col-head').forEach(b => b.onclick = () => {
                 selectedCalendarDateStr = b.dataset.date; playSynthSound('click');
                 if (calView === 'week') { calViewingDate = new Date(b.dataset.date + 'T12:00:00'); setCalView('day'); } else renderCalendar();
             });
-            box.querySelectorAll('.cal-day-col').forEach(c => c.onclick = () => { if (selectedCalendarDateStr !== c.dataset.date) { selectedCalendarDateStr = c.dataset.date; renderCalendar(); } });
+            box.querySelectorAll('.cal-day-col').forEach(c => c.onclick = (ev) => {
+                const pb = ev.target.closest('[data-plan]');
+                if (pb) { openPlanModal(pb.dataset.plan); return; }
+                // boş bir saate dokun: o saate yeni plan
+                const r = c.getBoundingClientRect(), mins = minH * 60 + Math.floor((ev.clientY - r.top) / HOUR_H * 2) * 30;
+                selectedCalendarDateStr = c.dataset.date;
+                openPlanModal(null, c.dataset.date, `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`);
+            });
             // Kaydırmayı ilk etkinliğe ya da şu anki saate getir
             const sc = document.getElementById('cal-time-scroll');
             const firstMin = Math.min(...data.flatMap(x => x.ev.timed.map(e => e.min)), data.some(x => x.ds === todayStr) ? nowMin : 9 * 60);
             if (sc) sc.scrollTop = Math.max(0, (firstMin - minH * 60) / 60 * HOUR_H - 40);
         }
+
+        // ---- Planlar (iş vardiyası, randevu…) ----
+        var PL_QUICK = [['💼', 'İş', '09:00', '18:00'], ['🏋️', 'Spor', null, null], ['📚', 'Ders', null, null], ['🩺', 'Randevu', null, null], ['🤝', 'Buluşma', null, null], ['✈️', 'Yolculuk', null, null]];
+        var PL_REM = [[null, 'Yok'], [0, 'Tam vaktinde'], [15, '15 dk önce'], [30, '30 dk önce'], [60, '1 saat önce']];
+        let plEditing = null, plIcon = '📌', plRemind = 15;
+        function plRender() {
+            document.getElementById('pl-quick').innerHTML = PL_QUICK.map(([ic, nm]) => `<button data-q="${nm}" class="px-2.5 py-1 rounded-full text-[12px] border ${document.getElementById('pl-title').value === nm ? 'border-[#00ff9f]/60 bg-[#00ff9f]/10 text-white' : 'border-white/10 text-gray-300'}">${ic} ${nm}</button>`).join('');
+            document.getElementById('pl-remind').innerHTML = PL_REM.map(([v, nm]) => `<button data-r="${v}" class="px-2.5 py-1 rounded-full text-[12px] border ${plRemind === v ? 'border-[#00ff9f]/60 bg-[#00ff9f]/10 text-white' : 'border-white/10 text-gray-400'}">${nm}</button>`).join('');
+        }
+        function openPlanModal(id, date, start) {
+            const p = id ? (localState.plans || []).find(x => x.id === id) : null;
+            plEditing = p ? p.id : null; plIcon = p?.icon || '📌'; plRemind = p ? (p.remind ?? null) : 15;
+            const st = p?.start || start || `${String(Math.min(22, new Date().getHours() + 1)).padStart(2, '0')}:00`;
+            const [h, m] = st.split(':').map(Number), e = p?.end || `${String(Math.min(23, h + 1)).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+            document.getElementById('pl-title-h').textContent = p ? 'Planı düzenle' : 'Yeni plan';
+            document.getElementById('pl-title').value = p?.title || '';
+            document.getElementById('pl-date').value = p?.date || date || selectedCalendarDateStr || getTodayStr();
+            document.getElementById('pl-start').value = st; document.getElementById('pl-end').value = e;
+            document.getElementById('pl-repeat').checked = false;
+            document.getElementById('pl-repeat').parentElement.style.display = p ? 'none' : '';
+            document.getElementById('pl-del').classList.toggle('hidden', !p);
+            plRender();
+            document.getElementById('plan-modal').classList.remove('hidden');
+        }
+        window.openPlanModal = openPlanModal;
+        document.getElementById('plan-modal').addEventListener('click', async (ev) => {
+            const b = ev.target.closest('button'); if (!b) return;
+            if (b.dataset.q) {
+                const q = PL_QUICK.find(x => x[1] === b.dataset.q); plIcon = q[0];
+                document.getElementById('pl-title').value = q[1];
+                if (q[2]) { document.getElementById('pl-start').value = q[2]; document.getElementById('pl-end').value = q[3]; }
+                plRender(); return;
+            }
+            if (b.dataset.r !== undefined) { plRemind = b.dataset.r === 'null' ? null : Number(b.dataset.r); plRender(); return; }
+            if (b.id === 'pl-save') {
+                const title = document.getElementById('pl-title').value.trim(), date = document.getElementById('pl-date').value;
+                const start = document.getElementById('pl-start').value, end = document.getElementById('pl-end').value || start;
+                if (!title || !date || !start) { triggerAlert('Başlık, gün ve saat gerekli.', 'error'); return; }
+                const q = PL_QUICK.find(x => x[1] === title); if (q) plIcon = q[0];
+                localState.plans ||= [];
+                if (plEditing) Object.assign(localState.plans.find(x => x.id === plEditing), { title, date, start, end, icon: plIcon, remind: plRemind });
+                else {
+                    const n = document.getElementById('pl-repeat').checked ? 4 : 1;
+                    for (let k = 0; k < n; k++) localState.plans.push({ id: 'p' + Date.now().toString(36) + k, title, date: toLocalDateStr(addDays(new Date(date + 'T12:00:00'), 7 * k)), start, end, icon: plIcon, remind: plRemind });
+                }
+                // eski planları temizle (60 günden eski)
+                const cut = toLocalDateStr(addDays(new Date(), -60)); localState.plans = localState.plans.filter(x => x.date >= cut);
+                triggerAlert(`${esc(plIcon)} ${esc(title)} takvime eklendi${plRemind !== null ? ' · 🔔 hatırlatılacak' : ''}.`);
+            } else if (b.id === 'pl-del') {
+                if (!confirm('Bu plan silinsin mi?')) return;
+                localState.plans = (localState.plans || []).filter(x => x.id !== plEditing);
+            } else return;
+            document.getElementById('plan-modal').classList.add('hidden');
+            playSynthSound('click'); renderCalendar(); await securePersistVault();
+        });
 
         function setCalView(v) {
             calView = v;
